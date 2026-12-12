@@ -13,10 +13,19 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wno-old-style-cast")
 
 find_package(Threads REQUIRED)
 
-# googletest：复用主工程已下载源码，独立构建目录避免生成器冲突
+# googletest：优先复用主工程已下载源码，独立构建目录避免生成器冲突；
+# 源码不存在时（如 CI 的干净 checkout）由 FetchContent 自行下载到当前构建目录。
 include(FetchContent)
-set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST
-    "${ROOT_DIR}/.fetchcontent_cache/googletest-src" CACHE PATH "" FORCE)
+
+set(SLARK_GTEST_SRC_DIR "${ROOT_DIR}/.fetchcontent_cache/googletest-src")
+
+if(EXISTS "${SLARK_GTEST_SRC_DIR}/CMakeLists.txt")
+    set(FETCHCONTENT_SOURCE_DIR_GOOGLETEST "${SLARK_GTEST_SRC_DIR}" CACHE PATH "" FORCE)
+else()
+    unset(FETCHCONTENT_SOURCE_DIR_GOOGLETEST)
+    unset(FETCHCONTENT_SOURCE_DIR_GOOGLETEST CACHE)
+endif()
+
 FetchContent_Declare(googletest
     GIT_REPOSITORY https://github.com/google/googletest.git
     GIT_TAG v1.17.0
