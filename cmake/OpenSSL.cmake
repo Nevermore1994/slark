@@ -468,6 +468,8 @@ function(build_openssl)
         # iOS：configure 阶段同时构建 iphoneos 和 iphonesimulator 两套，
         # 确保 xcodebuild 编译真机和模拟器时都能找到对应的库。
         set(_base_dir "${CMAKE_BINARY_DIR}/deps/openssl")
+        # 记住当前目标 SDK：下面的构建循环会覆盖 CMAKE_OSX_SYSROOT，不能用它来判断当前平台
+        set(_current_sysroot "${CMAKE_OSX_SYSROOT}")
 
         foreach(_sdk iphoneos iphonesimulator)
             if(EXISTS "${_base_dir}/${_sdk}/lib/libssl.a")
@@ -491,7 +493,7 @@ function(build_openssl)
         # 恢复为当前 SDK 对应的路径
         set(OPENSSL_INSTALL_DIR "${_base_dir}/iphoneos" PARENT_SCOPE)
 
-        if(CMAKE_OSX_SYSROOT MATCHES "iphonesimulator")
+        if(_current_sysroot MATCHES "iphonesimulator")
             set(OPENSSL_INSTALL_DIR "${_base_dir}/iphonesimulator" PARENT_SCOPE)
         endif()
     endif()
