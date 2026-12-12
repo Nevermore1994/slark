@@ -186,6 +186,7 @@ jobs:
         with:
           name: ios-${{ matrix.target }}-${{ matrix.arch }}-build
           path: |
+            build-ios-${{ matrix.arch }}/slark.framework
             build-ios-${{ matrix.arch }}/${{ env.BUILD_TYPE }}-${{ matrix.target }}/slark.framework
           if-no-files-found: error
           retention-days: 7
@@ -210,13 +211,13 @@ jobs:
           lfs: true
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android toolchain
         shell: bash
@@ -311,13 +312,13 @@ jobs:
           lfs: true
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install Android test environment
         shell: bash
