@@ -622,7 +622,7 @@ class AsyncGeneratorNextAwaiter {
 
 }  // namespace detail
 
-// Thread constraint (C-08): producer and consumer must be driven serially by the same
+// Thread constraint: producer and consumer must be driven serially by the same
 // executor/thread. next() / co_yield / completion / destruction must not be called
 // concurrently across threads; cross-thread scenarios must be serialized via event
 // dispatch (e.g. ownerThread_->postTask). The continuation control block only rejects

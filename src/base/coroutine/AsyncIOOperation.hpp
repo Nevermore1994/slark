@@ -124,7 +124,7 @@ struct SharedCompletion {
         }
     }
 
-    // External cancellation (C-06): set Cancelled and wake the suspended coroutine;
+    // External cancellation: set Cancelled and wake the suspended coroutine;
     // cleanup runs as usual
     void requestCancel() noexcept {
         std::shared_ptr<ResumeGate> resumeGate;
