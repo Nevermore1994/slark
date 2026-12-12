@@ -186,7 +186,7 @@ void EventLoop::setReadable(int32_t fd, bool en) noexcept {
 #ifdef __linux__
     std::lock_guard l(fdMutex_);
     if (!en) {
-        // C-03: re-check the slot before disabling interest. If a new waiter was registered after
+        // Re-check the slot before disabling interest. If a new waiter was registered after
         // dispatch/cancel removed the old one, keep interest to avoid disabling the new waiter.
         auto it = fdSlots_.find(fd);
         if (it != fdSlots_.end() && it->second.hasRead) {
@@ -205,7 +205,7 @@ void EventLoop::setReadable(int32_t fd, bool en) noexcept {
 #elif defined(__APPLE__)
     std::lock_guard l(fdMutex_);
     if (!en) {
-        // C-03: same as above, re-check slot ownership before disabling
+        // Same as above, re-check slot ownership before disabling
         auto it = fdSlots_.find(fd);
         if (it != fdSlots_.end() && it->second.hasRead) {
             return;
@@ -222,7 +222,7 @@ void EventLoop::setWritable(int32_t fd, bool en) noexcept {
 #ifdef __linux__
     std::lock_guard l(fdMutex_);
     if (!en) {
-        // C-03: re-check slot ownership before disabling
+        // Re-check slot ownership before disabling
         auto it = fdSlots_.find(fd);
         if (it != fdSlots_.end() && it->second.hasWrite) {
             return;
@@ -240,7 +240,7 @@ void EventLoop::setWritable(int32_t fd, bool en) noexcept {
 #elif defined(__APPLE__)
     std::lock_guard l(fdMutex_);
     if (!en) {
-        // C-03: re-check slot ownership before disabling
+        // Re-check slot ownership before disabling
         auto it = fdSlots_.find(fd);
         if (it != fdSlots_.end() && it->second.hasWrite) {
             return;
@@ -401,12 +401,16 @@ void EventLoop::dispatchEvent(int32_t fd, bool readable, bool writable, bool err
     if (disableWrite) {
         setWritable(fd, false);
     }
-    if (!running_.load()) {
+    // The loop is shutting down: no kernel event will ever arrive for these registrations, so the
+    // waiters are released with a terminal notice instead of being disarmed and parked forever.
+    // running_ is deliberately not the test here: between ensureRunning() creating the event
+    // thread and run() setting running_, a replayed event must still wake its waiter.
+    if (stopRequested_.load(std::memory_order_acquire)) {
         if (readReg.gate) {
-            readReg.gate->disarm();
+            readReg.gate->signalTerminal();
         }
         if (writeReg.gate) {
-            writeReg.gate->disarm();
+            writeReg.gate->signalTerminal();
         }
         return;
     }
