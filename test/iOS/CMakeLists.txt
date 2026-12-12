@@ -68,6 +68,8 @@ target_include_directories(PlayerMediaIntegration_test PRIVATE
     "${CORE_DIR}/render"
     "${CORE_DIR}/codec"
     "${CORE_DIR}/demuxer"
+    "${CORE_DIR}/pipeline"
+    "${CORE_DIR}/source"
     "${PERF_DIR}"
     "${HTTP_DIR}"
     "${IOS_DIR}"
