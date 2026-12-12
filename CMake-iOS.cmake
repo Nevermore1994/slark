@@ -145,6 +145,22 @@ macro(add_ios_framework)
     target_compile_definitions(slark PRIVATE GLES_SILENCE_DEPRECATION)
     target_compile_definitions(slark PUBLIC SLARK_IOS)
 
+    # --- ObjC 源文件启用 ARC ---
+    # ios.toolchain.cmake 在非 Xcode 生成器下只把 -fobjc-arc 写进 CMAKE_OBJC_FLAGS /
+    # CMAKE_OBJCXX_FLAGS，而本工程未启用 OBJCXX 语言，.mm 由 CXX 编译，ARC 标志不会生效，
+    # 这里按源文件显式补上（Xcode 生成器下重复传入无副作用）。
+    set(IOS_OBJC_SOURCES "")
+
+    foreach(_f ${IOS_INTERFACE_SOURCES} ${IOS_PLATFORM_SOURCES})
+        if(_f MATCHES "\\.(m|mm)$")
+            list(APPEND IOS_OBJC_SOURCES "${_f}")
+        endif()
+    endforeach()
+
+    if(IOS_OBJC_SOURCES)
+        set_source_files_properties(${IOS_OBJC_SOURCES} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    endif()
+
     add_framework(Foundation slark)
     add_framework(CoreFoundation slark)
     add_framework(AVFoundation slark)

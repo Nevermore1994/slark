@@ -68,7 +68,14 @@ class ExecutionLease final {
 namespace detail {
 
 inline thread_local uint32_t coroutineResumeDepth = 0;
-inline thread_local std::vector<std::coroutine_handle<>> deferredCoroutineDestroys;
+
+// 放在 inline 函数里而不是直接用 inline thread_local 变量：带动态初始化的
+// inline thread_local 变量会在每个 TU 里发出强符号的 TLS 初始化例程（__ZTH...），
+// 在 -fvisibility=hidden 下链接 iOS framework 会报 duplicate symbol。
+inline std::vector<std::coroutine_handle<>>& deferredCoroutineDestroys() {
+    static thread_local std::vector<std::coroutine_handle<>> destroys;
+    return destroys;
+}
 
 inline void deferCoroutineDestroy(std::coroutine_handle<> handle) noexcept {
     if (!handle) {
@@ -79,7 +86,7 @@ inline void deferCoroutineDestroy(std::coroutine_handle<> handle) noexcept {
         return;
     }
     try {
-        deferredCoroutineDestroys.push_back(handle);
+        deferredCoroutineDestroys().push_back(handle);
     } catch (...) {
         std::terminate();
     }
@@ -89,9 +96,10 @@ inline void drainDeferredCoroutineDestroys() noexcept {
     if (coroutineResumeDepth != 0) {
         return;
     }
-    while (!deferredCoroutineDestroys.empty()) {
-        auto handle = deferredCoroutineDestroys.back();
-        deferredCoroutineDestroys.pop_back();
+    auto& destroys = deferredCoroutineDestroys();
+    while (!destroys.empty()) {
+        auto handle = destroys.back();
+        destroys.pop_back();
         if (handle) {
             handle.destroy();
         }

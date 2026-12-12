@@ -512,7 +512,19 @@ function(create_openssl_target)
             INTERFACE_INCLUDE_DIRECTORIES "${OPENSSL_INSTALL_DIR}/include"
             INTERFACE_LINK_LIBRARIES "-lssl -lcrypto"
         )
-        message(STATUS "OpenSSL for iOS: -lssl -lcrypto (path resolved by xcodebuild LIBRARY_SEARCH_PATHS)")
+
+        # Xcode 生成器由 xcodebuild 的 LIBRARY_SEARCH_PATHS 按 SDK 动态注入搜索路径；
+        # Makefile/Ninja 生成器没有这个机制，必须显式给出当前 SDK 的库目录，否则链接报
+        # "ld: library 'ssl' not found"。
+        if(CMAKE_GENERATOR MATCHES "Xcode")
+            message(STATUS "OpenSSL for iOS: -lssl -lcrypto (path resolved by xcodebuild LIBRARY_SEARCH_PATHS)")
+        else()
+            set_target_properties(slark::openssl PROPERTIES
+                INTERFACE_LINK_DIRECTORIES "${OPENSSL_INSTALL_DIR}/lib"
+            )
+            message(STATUS "OpenSSL for iOS: -lssl -lcrypto (search path: ${OPENSSL_INSTALL_DIR}/lib)")
+        endif()
+
         message(STATUS "  Include Dir: ${OPENSSL_INSTALL_DIR}/include")
         return()
     endif()
