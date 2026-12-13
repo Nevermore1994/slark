@@ -478,9 +478,8 @@ void VideoPipeline::waitForWake(std::optional<std::chrono::milliseconds> timeout
 
 std::optional<std::chrono::milliseconds> VideoPipeline::waitTimeout() const {
     std::lock_guard lock(mutex_);
-    // A live catch-up probe is evaluated on every tick; otherwise the queue opens through onVsync.
     if (blockedByCodec_ || outputPending_ || catchUpProbe_) {
-        return config_.retryTick;
+        return kPipelineRetryTick;
     }
     return std::nullopt;
 }

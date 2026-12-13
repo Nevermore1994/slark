@@ -410,9 +410,6 @@ TEST(VideoPipelineTest, RenderHeldFramesCountTowardsTheQueueLimit) {
 TEST(VideoPipelineTest, AFullPresentationQueueResumesWhenVsyncOpensRoom) {
     VideoPipeline::Config config;
     config.maxQueueFrames = 2;
-    // Wide retry tick: a resume within the bound below can only come from onVsync, and CI
-    // scheduling jitter no longer decides the outcome.
-    config.retryTick = 2s;
     auto harness = PipelineHarness::create(1, sec(0.0), config);
     harness.pipeline->setPlaying(true);
     for (int i = 0; i < 3; ++i) {
@@ -430,14 +427,12 @@ TEST(VideoPipelineTest, AFullPresentationQueueResumesWhenVsyncOpensRoom) {
     std::this_thread::sleep_for(100ms);
     const auto blocked = harness.decoder->decodeCalls.load();
 
-    // The clock reaching the queued frames presents one and opens a slot; the decoder has to
-    // resume through the wakeup that onVsync issues itself, well before the retry tick fires.
-    const auto opened = std::chrono::steady_clock::now();
+    // A worker parked on a full queue waits without a timeout, so only the wake onVsync issues
+    // can resume it.
     ASSERT_TRUE(waitUntil([&] {
         harness.pipeline->onVsync(sec(0.5));
         return harness.decoder->decodeCalls.load() > blocked;
     }));
-    EXPECT_LT(std::chrono::steady_clock::now() - opened, 500ms);
 }
 
 TEST(VideoPipelineTest, EosEndsThePipelineOnceTheQueueDrains) {
