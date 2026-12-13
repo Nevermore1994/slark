@@ -530,9 +530,7 @@ void Engine::reconcile() {
     if (status_ == Status::Ready) {
         started_ = true;
     }
-    if (status_ == Status::Ended && previousStatus != Status::Ended) {
-        notifier_.notify(PlayEnd{});
-    }
+    const bool enteredEnded = status_ == Status::Ended && previousStatus != Status::Ended;
     if (!firstFrameNotified_ && std::ranges::any_of(pipelines_, &Pipeline::presentedFrame)) {
         firstFrameNotified_ = true;
         notifier_.notify(FirstFrameRendered{});
@@ -554,6 +552,9 @@ void Engine::reconcile() {
     }
     publish();
     scheduleWakeup();
+    if (enteredEnded) {
+        notifier_.notify(PlayEnd{});
+    }
 }
 
 void Engine::publish() {
