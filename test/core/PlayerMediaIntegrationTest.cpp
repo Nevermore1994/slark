@@ -484,14 +484,16 @@ TEST_F(PlayerMediaIntegrationTest, WavPauseHaltsProgress) {
     std::this_thread::sleep_for(100ms);
 
     player->pause();
-    auto t1 = player->currentPlayedTime();
+    ASSERT_TRUE(waitUntil([&player] { return player->state() == PlayerState::Pause; }, 5s));
+    // The sink drains what was already buffered before the position settles.
     std::this_thread::sleep_for(300ms);
-    auto t2 = player->currentPlayedTime();
-    EXPECT_NEAR(t1, t2, 0.1) << "paused playback should not advance";
+    const auto paused = player->currentPlayedTime();
+    std::this_thread::sleep_for(300ms);
+    EXPECT_NEAR(player->currentPlayedTime(), paused, 0.02) << "paused playback should not advance";
 
     player->play();
-    EXPECT_TRUE(waitUntil([&player, t2] {
-        return player->currentPlayedTime() > t2 + 0.2;
+    EXPECT_TRUE(waitUntil([&player, paused] {
+        return player->currentPlayedTime() > paused + 0.2;
     })) << "resume should advance progress";
     safeDestroy(*player);
 }
