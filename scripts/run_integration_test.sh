@@ -164,11 +164,14 @@ run_android() {
         fi
         "${EMULATOR}" -avd "${AVD_NAME}" -no-window -gpu swiftshader_indirect -no-snapshot \
             >/tmp/slark_emulator.log 2>&1 &
-        "${ADB}" wait-for-device
-        for _ in $(seq 1 30); do
+        # Bounded poll: on a runner without hardware acceleration the emulator never appears,
+        # and an unbounded wait would hang until the job timeout.
+        local waited=0
+        while [ "${waited}" -lt 180 ]; do
             serial="$("${ADB}" devices | awk '$1 ~ /^emulator-[0-9]+/ && $2 == "device" {print $1; exit}')"
             [ -n "${serial}" ] && break
-            sleep 1
+            sleep 2
+            waited=$((waited + 2))
         done
     fi
     if [ -z "${serial}" ]; then

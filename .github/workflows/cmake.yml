@@ -258,8 +258,9 @@ jobs:
 
   android-test:
     name: Android Instrumentation Tests
-    runs-on: macos-latest
-    timeout-minutes: 120
+    # Linux, not macOS: the emulator needs KVM, which hosted macOS runners cannot provide.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -275,6 +276,13 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
 
       - name: Install Android test environment
         shell: bash
