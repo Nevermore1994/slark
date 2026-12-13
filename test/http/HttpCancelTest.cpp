@@ -279,8 +279,6 @@ TEST(HttpCancelTest, CancelAfterHeaderChunkStopsStream) {
 }
 
 TEST(HttpCancelTest, CancelAndReadTimeoutRaceIsSafe) {
-    // A stalling loopback server instead of a public endpoint: the race has to depend on the
-    // cancel and the read timeout, not on the reachability of the internet.
     StallingHttpServer server;
     ASSERT_TRUE(server.start("200 OK", 256 * 1024, 4 * 1024));
     const auto url = server.url();

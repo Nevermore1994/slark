@@ -69,9 +69,7 @@ namespace detail {
 
 inline thread_local uint32_t coroutineResumeDepth = 0;
 
-// 放在 inline 函数里而不是直接用 inline thread_local 变量：带动态初始化的
-// inline thread_local 变量会在每个 TU 里发出强符号的 TLS 初始化例程（__ZTH...），
-// 在 -fvisibility=hidden 下链接 iOS framework 会报 duplicate symbol。
+// 用函数内 static thread_local：inline thread_local 的 TLS 初始化例程在 hidden 可见性下会重复符号。
 inline std::vector<std::coroutine_handle<>>& deferredCoroutineDestroys() {
     static thread_local std::vector<std::coroutine_handle<>> destroys;
     return destroys;

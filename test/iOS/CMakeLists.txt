@@ -13,8 +13,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wno-old-style-cast")
 
 find_package(Threads REQUIRED)
 
-# googletest：优先复用主工程已下载源码，独立构建目录避免生成器冲突；
-# 源码不存在时（如 CI 的干净 checkout）由 FetchContent 自行下载到当前构建目录。
+# 优先复用已下载的 googletest 源码，缺失时由 FetchContent 获取。
 include(FetchContent)
 
 set(SLARK_GTEST_SRC_DIR "${ROOT_DIR}/.fetchcontent_cache/googletest-src")

@@ -51,8 +51,7 @@ jobs:
 
       - name: Test
         working-directory: build
-        # A hosted runner is often too loaded for the timing-sensitive tests to hold their
-        # millisecond margins; retry a failure once, a deterministic failure still fails twice.
+        # Retry once: runner jitter fails timing-sensitive tests, a real failure fails twice.
         run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure --repeat until-pass:2
 
       - name: Upload build artifacts

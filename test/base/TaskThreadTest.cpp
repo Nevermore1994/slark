@@ -292,8 +292,7 @@ TEST(TaskThreadTest, RepeatDoesNotAccumulateWhenTaskSlowerThanInterval) {
         ++calls;
         std::this_thread::sleep_for(5ms);
     });
-    // Wait for a few runs instead of sampling a fixed window: a loaded runner can spend far more
-    // than the 5ms body per run, so a fixed window is not a stable measure.
+    // Wait for a few runs: a loaded runner can spend far more than 5ms per run.
     while (calls.load() < 5 && std::chrono::steady_clock::now() - started < 5s) {
         std::this_thread::sleep_for(1ms);
     }
@@ -301,8 +300,7 @@ TEST(TaskThreadTest, RepeatDoesNotAccumulateWhenTaskSlowerThanInterval) {
     EXPECT_TRUE(worker->cancel(id));
     ASSERT_TRUE(worker->postAndWait([] {}).has_value());
     EXPECT_GE(calls.load(), 5);
-    // Interval restarts after each run, so the run count stays close to elapsed/runTime. An
-    // accumulating implementation would instead queue one run per interval.
+    // The interval restarts after each run; an accumulating implementation queues one per interval.
     EXPECT_LE(calls.load(), static_cast<int>(elapsed / 5ms) + 5);
     worker->stop();
     worker->join();

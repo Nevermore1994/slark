@@ -522,8 +522,6 @@ void StreamSource::refreshTracksOnLoader() {
             auto seconds = demuxer_->totalDuration().second();
             if (seconds > 0) {
                 if (options_.playbackRange.valid()) {
-                    // A range that starts behind the media has nothing to play: report it instead
-                    // of playing the whole file with a shifted timeline.
                     rangeBehindMedia = options_.playbackRange.startSec >= seconds;
                     seconds = std::max(
                         0.0, std::min(seconds, options_.playbackRange.endSec) - rangeStartSec());

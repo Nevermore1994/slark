@@ -23,8 +23,7 @@ set(OPENSSL_MIRROR_URL "https://www.openssl.org/source/openssl-${OPENSSL_VERSION
 
 set(OPENSSL_SOURCE_CACHE_DIR "${CMAKE_SOURCE_DIR}/.fetchcontent_cache/openssl")
 
-# 当前构建是真机还是模拟器：工具链的 PLATFORM 明确给出，SDK 路径的大小写却不一致
-# （iPhoneSimulator26.5.sdk），所以统一在这里判断，避免两处判断结果不一致。
+# SDK 路径大小写与 PLATFORM 不一致，统一在这里判断。
 function(_openssl_ios_sdk_variant out_var)
     string(TOLOWER "${PLATFORM}" _platform_lower)
     string(TOLOWER "${CMAKE_OSX_SYSROOT}" _sysroot_lower)
@@ -478,7 +477,6 @@ function(build_openssl)
         # iOS：configure 阶段同时构建 iphoneos 和 iphonesimulator 两套，
         # 确保 xcodebuild 编译真机和模拟器时都能找到对应的库。
         set(_base_dir "${CMAKE_BINARY_DIR}/deps/openssl")
-        # 记住当前目标 SDK：下面的构建循环会覆盖 CMAKE_OSX_SYSROOT，不能用它来判断当前平台
         _openssl_ios_sdk_variant(_sdk_variant)
 
         foreach(_sdk iphoneos iphonesimulator)
@@ -511,9 +509,6 @@ endfunction()
 function(create_openssl_target)
     build_openssl()
 
-    # iOS 平台：只传 -lssl -lcrypto，不硬编码 -L 路径。
-    # 库搜索路径由 xcodebuild 的 LIBRARY_SEARCH_PATHS 参数按 SDK 动态注入，
-    # 确保真机用 iphoneos/lib，模拟器用 iphonesimulator/lib。
     if(IOS)
         add_library(slark::openssl INTERFACE IMPORTED GLOBAL)
         set_target_properties(slark::openssl PROPERTIES
@@ -521,9 +516,7 @@ function(create_openssl_target)
             INTERFACE_LINK_LIBRARIES "-lssl -lcrypto"
         )
 
-        # Xcode 生成器由 xcodebuild 的 LIBRARY_SEARCH_PATHS 按 SDK 动态注入搜索路径；
-        # Makefile/Ninja 生成器没有这个机制，必须显式给出当前 SDK 的库目录，否则链接报
-        # "ld: library 'ssl' not found"。
+        # Xcode 按 SDK 注入 LIBRARY_SEARCH_PATHS，其他生成器要显式给出库目录。
         if(CMAKE_GENERATOR MATCHES "Xcode")
             message(STATUS "OpenSSL for iOS: -lssl -lcrypto (path resolved by xcodebuild LIBRARY_SEARCH_PATHS)")
         else()

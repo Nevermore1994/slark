@@ -208,8 +208,7 @@ class PlayerMediaIntegrationTest : public ::testing::Test {
         return s_playable_;
     }
 
-    // Video decoding depends on the platform: a simulator without a hardware decoder never
-    // produces the first frame. Probe it once so the mp4 tests can skip instead of failing.
+    // A simulator without a video decoder never renders a frame: probe once.
     static bool canDecodeVideo() {
         if (s_videoDecodable_ < 0) {
             auto player = std::make_unique<Player>(makeParams(mediaPath(kMp4File)));
