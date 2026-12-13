@@ -510,6 +510,7 @@ void StreamSource::refreshTracksOnLoader() {
     const auto audio = demuxer_->audioInfo();
     const bool audioReady = !audio || (audio->sampleRate > 0 && audio->channels > 0);
     bool becameKnown = false;
+    bool rangeBehindMedia = false;
     {
         std::lock_guard lock(infoMutex_);
         if (!info_.tracksKnown && audioReady) {
@@ -521,6 +522,9 @@ void StreamSource::refreshTracksOnLoader() {
             auto seconds = demuxer_->totalDuration().second();
             if (seconds > 0) {
                 if (options_.playbackRange.valid()) {
+                    // A range that starts behind the media has nothing to play: report it instead
+                    // of playing the whole file with a shifted timeline.
+                    rangeBehindMedia = options_.playbackRange.startSec >= seconds;
                     seconds = std::max(
                         0.0, std::min(seconds, options_.playbackRange.endSec) - rangeStartSec());
                 }
@@ -528,6 +532,9 @@ void StreamSource::refreshTracksOnLoader() {
             }
             becameKnown = true;
         }
+    }
+    if (rangeBehindMedia) {
+        fail(Error::OutOfRange);
     }
     if (becameKnown && wake_) {
         wake_();
@@ -646,6 +653,10 @@ void StreamSource::mergeStreamFacts(bool isLive, bool isSeekable, double duratio
             changed |= info_.duration != duration;
             info_.duration = duration;
         }
+    }
+    if (durationSec > 0 && options_.playbackRange.valid() &&
+        options_.playbackRange.startSec >= durationSec) {
+        fail(Error::OutOfRange);
     }
     if (changed && wake_) {
         wake_();
