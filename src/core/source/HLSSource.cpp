@@ -40,6 +40,8 @@ StreamResult<void> HLSSource::seekStream(Time::TimePoint target, uint64_t, uint6
     }
     if (segment) {
         anchorSec_ = segment->startTime;
+        audioTimeline_.anchorRawPts.reset();
+        videoTimeline_.anchorRawPts.reset();
     }
     if (segment && segment->isDiscontinuity) {
         audioTimeline_ = {};
