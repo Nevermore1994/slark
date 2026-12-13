@@ -287,16 +287,23 @@ TEST(TaskThreadTest, RepeatDoesNotAccumulateWhenTaskSlowerThanInterval) {
     ASSERT_NE(worker, nullptr);
 
     std::atomic<int> calls{0};
+    const auto started = std::chrono::steady_clock::now();
     const auto id = worker->postRepeatTask(1ms, [&] {
         ++calls;
         std::this_thread::sleep_for(5ms);
     });
-    std::this_thread::sleep_for(100ms);
+    // Wait for a few runs instead of sampling a fixed window: a loaded runner can spend far more
+    // than the 5ms body per run, so a fixed window is not a stable measure.
+    while (calls.load() < 5 && std::chrono::steady_clock::now() - started < 5s) {
+        std::this_thread::sleep_for(1ms);
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - started;
     EXPECT_TRUE(worker->cancel(id));
     ASSERT_TRUE(worker->postAndWait([] {}).has_value());
-    // Interval restarts after each run: at most duration/runTime + margin runs.
-    EXPECT_LE(calls.load(), 30);
     EXPECT_GE(calls.load(), 5);
+    // Interval restarts after each run, so the run count stays close to elapsed/runTime. An
+    // accumulating implementation would instead queue one run per interval.
+    EXPECT_LE(calls.load(), static_cast<int>(elapsed / 5ms) + 5);
     worker->stop();
     worker->join();
 }
