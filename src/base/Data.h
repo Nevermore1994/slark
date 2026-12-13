@@ -139,7 +139,8 @@ class Data {
         auto size = std::min(len < 0 ? length_ - pos : static_cast<uint64_t>(len), length_ - pos);
         auto result = std::make_unique<Data>();
         if (size > 0) {
-            result->rawData_ = std::unique_ptr<Byte[]>(new (std::nothrow) Byte[size]);
+            result->rawData_ =
+                std::unique_ptr<Byte[]>(new (std::nothrow) Byte[static_cast<size_t>(size)]);
             if (!result->rawData_) {
                 return makeUnexpected<DataPtr>(Error::OutOfMemory);
             }
@@ -170,7 +171,7 @@ class Data {
         if (pos >= length_) {
             return std::nullopt;
         }
-        return rawData_[pos];
+        return rawData_[static_cast<size_t>(pos)];
     }
 
     [[nodiscard]] DataPtr copy(uint64_t pos = 0, int64_t len = -1) const noexcept {
@@ -199,7 +200,8 @@ class Data {
         if (size == 0) {
             reset();
         } else if (size != capacity_) {
-            auto newBuffer = std::unique_ptr<Byte[]>(new (std::nothrow) Byte[size]);
+            auto newBuffer =
+                std::unique_ptr<Byte[]>(new (std::nothrow) Byte[static_cast<size_t>(size)]);
             if (newBuffer) {
                 auto contentLength = std::min(size, length_);
                 if (rawData_) {
@@ -235,7 +237,7 @@ class Data {
 
     Data& append(const Data& other) noexcept {
         if (!other.empty()) {
-            appendData(other.rawData_.get(), other.length_);
+            appendData(other.rawData_.get(), static_cast<size_t>(other.length_));
         }
         return *this;
     }
@@ -295,22 +297,25 @@ class Data {
     }
 
     [[nodiscard]] DataView view() const noexcept {
-        return rawData_ ? DataView(rawData_.get(), length_) : DataView{};
+        return rawData_ ? DataView(rawData_.get(), static_cast<size_t>(length_)) : DataView{};
     }
 
     [[nodiscard]] DataView view(uint64_t pos) const noexcept {
-        return (pos < length_ && rawData_) ? DataView(rawData_.get() + pos, length_ - pos)
-                                           : DataView{};
+        return (pos < length_ && rawData_)
+                   ? DataView(rawData_.get() + pos, static_cast<size_t>(length_ - pos))
+                   : DataView{};
     }
 
     [[nodiscard]] DataView view(uint64_t pos, uint64_t len) const noexcept {
         return (pos < length_ && rawData_)
-                   ? DataView(rawData_.get() + pos, std::min(len, length_ - pos))
+                   ? DataView(rawData_.get() + pos,
+                              static_cast<size_t>(std::min(len, length_ - pos)))
                    : DataView{};
     }
 
     [[nodiscard]] std::string_view toStringView() const noexcept {
-        return rawData_ ? std::string_view(reinterpret_cast<const char*>(rawData_.get()), length_)
+        return rawData_ ? std::string_view(reinterpret_cast<const char*>(rawData_.get()),
+                                           static_cast<size_t>(length_))
                         : std::string_view{};
     }
 
@@ -351,7 +356,7 @@ class Data {
 
  private:
     [[nodiscard]] bool allocate(uint64_t size) noexcept {
-        rawData_ = std::unique_ptr<Byte[]>(new (std::nothrow) Byte[size]);
+        rawData_ = std::unique_ptr<Byte[]>(new (std::nothrow) Byte[static_cast<size_t>(size)]);
         if (rawData_) {
             capacity_ = size;
             return true;
@@ -371,7 +376,8 @@ class Data {
             return true;
         }
         auto newSize = static_cast<uint64_t>(static_cast<double>(requiredSize) * 1.5);
-        auto newBuffer = std::unique_ptr<Byte[]>(new (std::nothrow) Byte[newSize]);
+        auto newBuffer =
+            std::unique_ptr<Byte[]>(new (std::nothrow) Byte[static_cast<size_t>(newSize)]);
         if (!newBuffer) {
             return false;
         }
