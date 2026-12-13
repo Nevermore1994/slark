@@ -23,7 +23,7 @@ Slark is a cross-platform video player that supports iOS and Android platforms. 
 
 ### Android  
 - **Minimum Version**: API Level 29 (Android 10.0)+
-- **Architecture**: arm64-v8a, armeabi-v7a, x86_64
+- **Architecture**: arm64-v8a, x86_64
 - **Integration**: Gradle/CMake
 
 ## 🔒 OpenSSL Dependency

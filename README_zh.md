@@ -23,7 +23,7 @@ Slark 是一款跨平台视频播放器，支持 iOS 和 Android 平台。采用
 
 ### Android  
 - **最低版本**：API Level 29 (Android 10.0)+
-- **架构**：arm64-v8a, armeabi-v7a, x86_64
+- **架构**：arm64-v8a, x86_64
 - **集成方式**：Gradle/CMake
 
 ## 🔒 OpenSSL 依赖
