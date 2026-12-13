@@ -8,6 +8,10 @@ file(GLOB HTTP_TEST_FILES CONFIGURE_DEPENDS
 
 add_executable(http_test ${HTTP_TEST_FILES})
 
+target_include_directories(http_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
+)
+
 target_link_libraries(http_test
         slark_base
         slark_http

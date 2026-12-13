@@ -2,6 +2,7 @@
 
 #include "CancellationToken.h"
 #include "HttpRequest.h"
+#include "MockHttpServer.h"
 
 #include <gtest/gtest.h>
 
@@ -11,6 +12,7 @@
 
 using namespace slark;
 using namespace slark::http;
+using slark::test::StallingHttpServer;
 
 namespace {
 
@@ -277,11 +279,17 @@ TEST(HttpCancelTest, CancelAfterHeaderChunkStopsStream) {
 }
 
 TEST(HttpCancelTest, CancelAndReadTimeoutRaceIsSafe) {
+    // A stalling loopback server instead of a public endpoint: the race has to depend on the
+    // cancel and the read timeout, not on the reachability of the internet.
+    StallingHttpServer server;
+    ASSERT_TRUE(server.start("200 OK", 256 * 1024, 4 * 1024));
+    const auto url = server.url();
+
     CancellationToken token;
 
-    auto task = runVoidTask([&token]() -> Task<void> {
+    auto task = runVoidTask([&token, url]() -> Task<void> {
         RequestInfo info;
-        info.url = "http://httpbingo.org/stream-bytes/10240";
+        info.url = url;
         info.methodType = HttpMethodType::Get;
         info.readTimeout = std::chrono::milliseconds(200);
 
