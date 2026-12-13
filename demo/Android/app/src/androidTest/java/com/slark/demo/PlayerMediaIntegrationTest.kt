@@ -108,7 +108,6 @@ class PlayerMediaIntegrationTest {
         val latch = CountDownLatch(1)
         val player = createPlayer(
             SlarkPlayerConfig(path),
-            onCompleted = { latch.countDown() },
             onEvent = { if (it == SlarkPlayerEvent.PlayEnd) latch.countDown() },
             states = states,
             events = events
@@ -117,8 +116,6 @@ class PlayerMediaIntegrationTest {
             player.prepare()
             assertTrue("wav should reach Prepared", waitForPrepared(player))
             player.play()
-            // PlayEnd arrives before the Completed state; the Completed callback may lag across
-            // threads, so query JNI state() as a fallback to avoid a callback-timing race
             assertTrue("wav should complete in 15s", latch.await(15, TimeUnit.SECONDS))
             assertTrue("PlayEnd event received", events.contains(SlarkPlayerEvent.PlayEnd))
             val completedViaQuery = waitForState(player, SlarkPlayerState.Completed, 3000)
@@ -138,7 +135,6 @@ class PlayerMediaIntegrationTest {
         val latch = CountDownLatch(1)
         val player = createPlayer(
             SlarkPlayerConfig(path),
-            onCompleted = { latch.countDown() },
             onEvent = { if (it == SlarkPlayerEvent.PlayEnd) latch.countDown() },
             events = events
         )
