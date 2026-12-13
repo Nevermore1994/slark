@@ -36,6 +36,7 @@ class VideoPipeline final : public Pipeline {
         int32_t maxQueueFrames = 8;
         int32_t starvationThreshold = 5;
         int32_t maxDropPerVsync = 8;
+        std::chrono::milliseconds retryTick{20};
     };
 
     // The source owns the channel; Engine tears pipelines down before the source.

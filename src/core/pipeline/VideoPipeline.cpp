@@ -20,8 +20,6 @@ namespace slark::engine {
 namespace {
 
 using namespace std::chrono_literals;
-// Retry period for a refused frame, undrained codec output, and the catch-up probe.
-constexpr auto kRetryTick = 20ms;
 // Refused input without any decoder progress for this long fails the pipeline.
 constexpr auto kCodecStallLimit = 2s;
 constexpr double kPrerollSlackSec = 0.001;  // pts ≥ target − 1ms
@@ -483,7 +481,7 @@ std::optional<std::chrono::milliseconds> VideoPipeline::waitTimeout() const {
     std::lock_guard lock(mutex_);
     // A live catch-up probe is evaluated on every tick; otherwise the queue opens through onVsync.
     if (blockedByCodec_ || outputPending_ || catchUpProbe_) {
-        return kRetryTick;
+        return config_.retryTick;
     }
     return std::nullopt;
 }
