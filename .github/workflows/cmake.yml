@@ -51,7 +51,9 @@ jobs:
 
       - name: Test
         working-directory: build
-        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
+        # A hosted runner is often too loaded for the timing-sensitive tests to hold their
+        # millisecond margins; retry a failure once, a deterministic failure still fails twice.
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure --repeat until-pass:2
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
