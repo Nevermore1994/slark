@@ -61,23 +61,24 @@ EventLoop::~EventLoop() {
 }
 
 void EventLoop::run() noexcept {
-    running_.store(true, std::memory_order_release);
     // stop() may have run before this thread (process exit while event thread not yet started).
     // Must re-check after store: if stop() finished before the store, running_ would be overwritten
     // to true here and the wakeup event already consumed, causing poll to never exit and join() to hang.
-    if (stopRequested_.load(std::memory_order_acquire)) {
-        running_.store(false, std::memory_order_release);
+    // seq_cst: with release/acquire, running_ can be re-enabled after stop() disabled it.
+    running_.store(true, std::memory_order_seq_cst);
+    if (stopRequested_.load(std::memory_order_seq_cst)) {
+        running_.store(false, std::memory_order_seq_cst);
         return;
     }
-    while (running_.load()) {
+    while (running_.load(std::memory_order_seq_cst)) {
         poll();
     }
-    running_.store(false, std::memory_order_release);
+    running_.store(false, std::memory_order_seq_cst);
 }
 
 void EventLoop::stop() noexcept {
-    stopRequested_.store(true, std::memory_order_release);
-    running_.store(false);
+    stopRequested_.store(true, std::memory_order_seq_cst);
+    running_.store(false, std::memory_order_seq_cst);
     wakeup();
 }
 
@@ -401,10 +402,7 @@ void EventLoop::dispatchEvent(int32_t fd, bool readable, bool writable, bool err
     if (disableWrite) {
         setWritable(fd, false);
     }
-    // The loop is shutting down: no kernel event will ever arrive for these registrations, so the
-    // waiters are released with a terminal notice instead of being disarmed and parked forever.
-    // running_ is deliberately not the test here: between ensureRunning() creating the event
-    // thread and run() setting running_, a replayed event must still wake its waiter.
+    // Not running_: a replayed event must still wake its waiter before run() starts.
     if (stopRequested_.load(std::memory_order_acquire)) {
         if (readReg.gate) {
             readReg.gate->signalTerminal();
