@@ -14,7 +14,8 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         externalNativeBuild {
             cmake {
-                abiFilters("arm64-v8a")
+                // 发布只出 arm64-v8a；CI 的 x86_64 模拟器用 -PslarkEmulatorAbi 覆盖。
+                abiFilters(providers.gradleProperty("slarkEmulatorAbi").getOrElse("arm64-v8a"))
                 cppFlags("-std=c++23")
                 arguments(
                     "-DDISABLE_TEST=ON",

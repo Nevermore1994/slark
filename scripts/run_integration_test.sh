@@ -193,11 +193,19 @@ run_android() {
         exit 1
     fi
 
+    # The APK needs the native library for the emulator's ABI: arm64-v8a on Apple Silicon,
+    # x86_64 on an x86 host.
+    local emulator_abi
+    emulator_abi="$("${ADB}" -s "${serial}" shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')"
+    [ -n "${emulator_abi}" ] || emulator_abi="arm64-v8a"
+    echo -e "${CYAN}[Android] Emulator ABI: ${emulator_abi}${NC}"
+
     # 1. gradle assembles APK + test APK (build only, no test run)
     echo -e "${YELLOW}[Android] Building APKs...${NC}"
     set +e
     (cd "${ROOT_DIR}/demo/Android" \
-        && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain "$@") \
+        && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain \
+            -PslarkEmulatorAbi="${emulator_abi}" "$@") \
         >"${OUTPUT_DIR}/android_build.log" 2>&1
     local build_exit=$?
     set -e
