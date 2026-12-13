@@ -157,6 +157,9 @@ void Engine::fail(Error error, ErrorDetail detail) {
         return;
     }
     state_.failure = error;
+    // State first: an observer that reacts to OnError expects PlayerState::Error already.
+    status_ = Status::Failed;
+    publish();
     notifier_.notify(ErrorEvent{error, true, std::move(detail)});
 }
 
