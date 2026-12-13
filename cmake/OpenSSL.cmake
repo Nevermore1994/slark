@@ -23,14 +23,24 @@ set(OPENSSL_MIRROR_URL "https://www.openssl.org/source/openssl-${OPENSSL_VERSION
 
 set(OPENSSL_SOURCE_CACHE_DIR "${CMAKE_SOURCE_DIR}/.fetchcontent_cache/openssl")
 
+# 当前构建是真机还是模拟器：工具链的 PLATFORM 明确给出，SDK 路径的大小写却不一致
+# （iPhoneSimulator26.5.sdk），所以统一在这里判断，避免两处判断结果不一致。
+function(_openssl_ios_sdk_variant out_var)
+    string(TOLOWER "${PLATFORM}" _platform_lower)
+    string(TOLOWER "${CMAKE_OSX_SYSROOT}" _sysroot_lower)
+
+    if(_platform_lower MATCHES "simulator" OR _sysroot_lower MATCHES "iphonesimulator")
+        set(${out_var} "iphonesimulator" PARENT_SCOPE)
+    else()
+        set(${out_var} "iphoneos" PARENT_SCOPE)
+    endif()
+endfunction()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # iOS 不支持 fat library（真机 arm64 和模拟器 arm64 架构名相同但二进制不兼容）
     # 根据当前 SDK 选择对应的 OpenSSL 安装目录
-    if(CMAKE_OSX_SYSROOT MATCHES "iphonesimulator")
-        set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps/openssl/iphonesimulator")
-    else()
-        set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps/openssl/iphoneos")
-    endif()
+    _openssl_ios_sdk_variant(_sdk_variant)
+    set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps/openssl/${_sdk_variant}")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
     set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps/openssl/android")
 else()
@@ -469,7 +479,7 @@ function(build_openssl)
         # 确保 xcodebuild 编译真机和模拟器时都能找到对应的库。
         set(_base_dir "${CMAKE_BINARY_DIR}/deps/openssl")
         # 记住当前目标 SDK：下面的构建循环会覆盖 CMAKE_OSX_SYSROOT，不能用它来判断当前平台
-        set(_current_sysroot "${CMAKE_OSX_SYSROOT}")
+        _openssl_ios_sdk_variant(_sdk_variant)
 
         foreach(_sdk iphoneos iphonesimulator)
             if(EXISTS "${_base_dir}/${_sdk}/lib/libssl.a")
@@ -491,11 +501,7 @@ function(build_openssl)
         endforeach()
 
         # 恢复为当前 SDK 对应的路径
-        set(OPENSSL_INSTALL_DIR "${_base_dir}/iphoneos" PARENT_SCOPE)
-
-        if(_current_sysroot MATCHES "iphonesimulator")
-            set(OPENSSL_INSTALL_DIR "${_base_dir}/iphonesimulator" PARENT_SCOPE)
-        endif()
+        set(OPENSSL_INSTALL_DIR "${_base_dir}/${_sdk_variant}" PARENT_SCOPE)
     endif()
 endfunction()
 
