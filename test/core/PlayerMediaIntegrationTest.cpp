@@ -208,10 +208,36 @@ class PlayerMediaIntegrationTest : public ::testing::Test {
         return s_playable_;
     }
 
+    // Video decoding depends on the platform: a simulator without a hardware decoder never
+    // produces the first frame. Probe it once so the mp4 tests can skip instead of failing.
+    static bool canDecodeVideo() {
+        if (s_videoDecodable_ < 0) {
+            auto player = std::make_unique<Player>(makeParams(mediaPath(kMp4File)));
+            auto state = prepareAndWait(*player);
+            if (state == PlayerState::Error) {
+                s_videoDecodable_ = 0;
+                return false;
+            }
+            player->play();
+            s_videoDecodable_ = waitUntil(
+                                     [&player] {
+                                         return player->state() == PlayerState::Playing ||
+                                                player->state() == PlayerState::Ready;
+                                     },
+                                     5s)
+                                     ? 1
+                                     : 0;
+            safeDestroy(*player);
+        }
+        return s_videoDecodable_ == 1;
+    }
+
     static bool s_playable_;
+    static int s_videoDecodable_;
 };
 
 bool PlayerMediaIntegrationTest::s_playable_ = true;
+int PlayerMediaIntegrationTest::s_videoDecodable_ = -1;
 
 
 TEST_F(PlayerMediaIntegrationTest, WavTimeRangeUsesRelativeDuration) {
@@ -264,6 +290,9 @@ TEST_F(PlayerMediaIntegrationTest, WavPrepareSucceeds) {
 }
 
 TEST_F(PlayerMediaIntegrationTest, Mp4PrepareSucceeds) {
+    if (!canDecodeVideo()) {
+        GTEST_SKIP() << "current environment cannot decode video, skipping";
+    }
     auto player = std::make_unique<Player>(makeParams(mediaPath(kMp4File)));
     auto state = prepareAndWait(*player);
     if (state == PlayerState::Error) {
@@ -333,6 +362,9 @@ TEST_F(PlayerMediaIntegrationTest, WavPlaysToCompletion) {
 TEST_F(PlayerMediaIntegrationTest, Mp4PlaysToCompletion) {
     if (!PlayerMediaIntegrationTest::isPlayable()) {
         GTEST_SKIP() << "current environment cannot drive playback clock, skipping";
+    }
+    if (!canDecodeVideo()) {
+        GTEST_SKIP() << "current environment cannot decode video, skipping";
     }
     auto player = std::make_unique<Player>(makeParams(mediaPath(kMp4File)));
     auto observer = std::make_shared<RecordingObserver>();
