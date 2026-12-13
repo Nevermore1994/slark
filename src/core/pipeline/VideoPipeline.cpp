@@ -21,7 +21,6 @@ namespace {
 
 using namespace std::chrono_literals;
 // Refused input without any decoder progress for this long fails the pipeline.
-constexpr auto kCodecStallLimit = 2s;
 constexpr double kPrerollSlackSec = 0.001;  // pts ≥ target − 1ms
 
 [[nodiscard]] bool isPresentableKeyframe(const AVFrameRefPtr& frame) noexcept {
@@ -385,7 +384,7 @@ bool VideoPipeline::refusalExceededLimit() {
     if (!refusedSince_) {
         refusedSince_ = now;
     }
-    return now - *refusedSince_ >= kCodecStallLimit;
+    return now - *refusedSince_ >= kPipelineCodecStallLimit;
 }
 
 void VideoPipeline::noteProgress() {

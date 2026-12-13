@@ -19,13 +19,9 @@ namespace slark::engine {
 namespace {
 
 using namespace std::chrono_literals;
-// Retry period for a refused frame and for a sink that is full while the pipeline is blocked.
-constexpr auto kRetryTick = 20ms;
 // While playing, clock anchoring and sink refills follow the buffered audio within this range.
 constexpr auto kSinkTickMin = 10ms;
 constexpr auto kSinkTickMax = 100ms;
-// Refused input without any decoder progress for this long fails the pipeline.
-constexpr auto kCodecStallLimit = 2s;
 
 }  // namespace
 
@@ -334,7 +330,7 @@ bool AudioPipeline::refusalExceededLimit() {
     if (!refusedSince_) {
         refusedSince_ = now;
     }
-    return now - *refusedSince_ >= kCodecStallLimit;
+    return now - *refusedSince_ >= kPipelineCodecStallLimit;
 }
 
 void AudioPipeline::noteProgress() {
@@ -476,7 +472,7 @@ std::optional<std::chrono::milliseconds> AudioPipeline::waitTimeout() const {
     std::lock_guard lock(mutex_);
     std::optional<std::chrono::milliseconds> timeout;
     if (blockedByCodec_) {
-        timeout = kRetryTick;
+        timeout = kPipelineRetryTick;
     }
     // A paused sink does not drain; setPlaying(true) wakes the loop instead of polling.
     if (playing_) {

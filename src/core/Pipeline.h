@@ -3,6 +3,7 @@
 //
 #pragma once
 
+#include <chrono>
 #include <optional>
 #include <string>
 
@@ -14,6 +15,11 @@
 namespace slark::engine {
 
 class MediaClock;
+
+// Timing policy shared by the audio and video pipelines: a blocked worker retries on this tick,
+// and refused input without any decoder progress for longer than the limit fails the pipeline.
+inline constexpr std::chrono::milliseconds kPipelineRetryTick{20};
+inline constexpr std::chrono::milliseconds kPipelineCodecStallLimit{2000};
 
 class Pipeline {
  public:
