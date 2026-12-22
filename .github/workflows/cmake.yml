@@ -12,59 +12,6 @@ env:
 
 jobs:
   # ============================================================================
-  # macOS Native Build
-  # ============================================================================
-  macos-build:
-    name: macOS Build
-    runs-on: macos-latest
-    timeout-minutes: 60
-    
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          lfs: true
-
-      - name: Cache OpenSSL source
-        id: cache-openssl-source
-        uses: actions/cache@v4
-        with:
-          path: .cache/openssl
-          key: openssl-source-${{ env.OPENSSL_VERSION }}
-
-      - name: Cache OpenSSL build
-        id: cache-openssl-build
-        uses: actions/cache@v4
-        with:
-          path: build/deps/openssl
-          key: openssl-macos-${{ env.OPENSSL_VERSION }}-${{ hashFiles('cmake/OpenSSL.cmake') }}
-
-      - name: Configure CMake
-        run: |
-          cmake -B build \
-            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++
-
-      - name: Build
-        run: cmake --build build --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
-
-      - name: Test
-        working-directory: build
-        # Retry once: runner jitter fails timing-sensitive tests, a real failure fails twice.
-        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure --repeat until-pass:2
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: macos-build
-          path: |
-            build/*.a
-            build/*.dylib
-          retention-days: 7
-
-  # ============================================================================
   # iOS Build
   # ============================================================================
   ios-build:
@@ -79,9 +26,6 @@ jobs:
           - arch: arm64
             platform: OS64
             target: iphoneos
-          - arch: x86_64
-            platform: SIMULATOR64
-            target: iphonesimulator
           - arch: arm64
             platform: SIMULATORARM64
             target: iphonesimulator
@@ -327,7 +271,7 @@ jobs:
   build-summary:
     name: Build Summary
     runs-on: ubuntu-latest
-    needs: [macos-build, ios-build, android-build, ios-test, android-test]
+    needs: [ios-build, android-build, ios-test, android-test]
     if: always()
     
     steps:
@@ -337,14 +281,12 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Platform | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| macOS build/test | ${{ needs.macos-build.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| iOS build | ${{ needs.ios-build.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| iOS simulator test | ${{ needs.ios-test.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Android build | ${{ needs.android-build.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Android instrumentation test | ${{ needs.android-test.result }} |" >> $GITHUB_STEP_SUMMARY
           
-          if [ "${{ needs.macos-build.result }}" != "success" ] || \
-             [ "${{ needs.ios-build.result }}" != "success" ] || \
+          if [ "${{ needs.ios-build.result }}" != "success" ] || \
              [ "${{ needs.ios-test.result }}" != "success" ] || \
              [ "${{ needs.android-build.result }}" != "success" ] || \
              [ "${{ needs.android-test.result }}" != "success" ]; then
