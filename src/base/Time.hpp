@@ -1,224 +1,256 @@
 //
-// Created by Nevermore on 2021/12/22.
-// slark Time
-// Copyright (c) 2021 Nevermore All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 #pragma once
 
-#include <chrono>
-#include <cstdint>
-#include <cmath>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <compare>
+#include <cstdint>
 #include <string>
 #include <type_traits>
-#include "Assert.hpp"
 
-namespace slark {
+#include "Log.hpp"
 
-struct Time {
-    static constexpr uint64_t kTimeInvalid = 0;
-    static constexpr uint64_t kMicroSecondScale = 1000000;
-    static constexpr uint64_t kMillSecondScale = 1000;
+namespace slark::Time {
 
-    struct TimeDelta {
-    private:
-        int64_t microseconds{};
-    public:
-        TimeDelta(int64_t us = 0) : microseconds(us) {}
+constexpr uint64_t kTimeInvalid = 0;
+constexpr uint64_t kMicroSecondScale = 1000000;
+constexpr uint64_t kMillSecondScale = 1000;
 
-        int64_t point() const noexcept {
-            return microseconds;
-        }
+class TimeDelta {
+ private:
+    int64_t microseconds_{};
 
-        [[nodiscard]] std::chrono::milliseconds toMilliSeconds() const noexcept {
-            return std::chrono::milliseconds(microseconds / 1000);
-        }
+ public:
+    explicit(false) TimeDelta(int64_t us = 0) noexcept : microseconds_(us) {}
 
-        [[nodiscard]] double second() const noexcept {
-            return static_cast<double>(microseconds) / kMicroSecondScale;
-        }
+    [[nodiscard]] int64_t point() const noexcept {
+        return microseconds_;
+    }
 
-        static TimeDelta fromMilliSeconds(std::chrono::milliseconds ms) noexcept {
-            return {ms.count() * 1000};
-        }
+    [[nodiscard]] std::chrono::milliseconds toMilliSeconds() const noexcept {
+        return std::chrono::milliseconds(microseconds_ / 1000);
+    }
 
-        static TimeDelta fromMicroSeconds(std::chrono::microseconds us) noexcept {
-            return {us.count()};
-        }
+    [[nodiscard]] double second() const noexcept {
+        return static_cast<double>(microseconds_) / kMicroSecondScale;
+    }
 
-        template <typename T> requires std::is_floating_point_v<T>
-        static TimeDelta fromSeconds(T seconds) noexcept {
-            return TimeDelta(static_cast<int64_t>(seconds * kMicroSecondScale));
-        }
+    [[nodiscard]] double millisecond() const noexcept {
+        return static_cast<double>(microseconds_) / kMillSecondScale;
+    }
 
-        TimeDelta operator+(const TimeDelta& rhs) const noexcept {
-            return {microseconds + rhs.microseconds};
-        }
-        TimeDelta& operator+=(const TimeDelta& rhs) noexcept {
-            microseconds += rhs.microseconds;
-            return *this;
-        }
-        TimeDelta operator-(const TimeDelta& rhs) const noexcept {
-            return {microseconds - rhs.microseconds};
-        }
-        TimeDelta& operator-=(const TimeDelta& rhs) noexcept {
-            microseconds -= rhs.microseconds;
-            return *this;
-        }
+    static TimeDelta fromMilliSeconds(std::chrono::milliseconds ms) noexcept {
+        return TimeDelta(ms.count() * 1000);
+    }
 
-        bool operator==(const TimeDelta& rhs) const noexcept {
-            return microseconds == rhs.microseconds;
-        }
-        bool operator!=(const TimeDelta& rhs) const noexcept {
-            return microseconds != rhs.microseconds;
-        }
-        bool operator<(const TimeDelta& rhs) const noexcept {
-            return microseconds < rhs.microseconds;
-        }
-        bool operator>(const TimeDelta& rhs) const noexcept {
-            return microseconds > rhs.microseconds;
-        }
-        bool operator<=(const TimeDelta& rhs) const noexcept {
-            return microseconds <= rhs.microseconds;
-        }
-        bool operator>=(const TimeDelta& rhs) const noexcept {
-            return microseconds >= rhs.microseconds;
-        }
-    };
+    static TimeDelta fromMicroSeconds(std::chrono::microseconds us) noexcept {
+        return TimeDelta(us.count());
+    }
 
-    ///microseconds
-    struct TimePoint {
-    private:
-        uint64_t microseconds{};
-    public:
-#pragma clang diagnostic push
-#pragma ide diagnostic ignored "google-explicit-constructor"
-        constexpr TimePoint(uint64_t t = 0)
-            : microseconds(t) {
-        }
+    template <typename T>
+        requires std::is_floating_point_v<T>
+    static TimeDelta fromSeconds(T seconds) noexcept {
+        return TimeDelta(static_cast<int64_t>(seconds * kMicroSecondScale));
+    }
 
-        uint64_t point() const noexcept{
-            return microseconds;
-        }
+    TimeDelta operator+(const TimeDelta& rhs) const noexcept {
+        return TimeDelta(microseconds_ + rhs.microseconds_);
+    }
 
-        static TimePoint fromMilliSeconds(std::chrono::milliseconds ms) noexcept {
-            return {static_cast<uint64_t>(ms.count() * 1000)};
-        }
+    TimeDelta& operator+=(const TimeDelta& rhs) noexcept {
+        microseconds_ += rhs.microseconds_;
+        return *this;
+    }
 
-        static TimePoint fromMicroSeconds(std::chrono::microseconds micros) noexcept {
-            return {static_cast<uint64_t>(micros.count())};
-        }
+    TimeDelta operator-(const TimeDelta& rhs) const noexcept {
+        return TimeDelta(microseconds_ - rhs.microseconds_);
+    }
 
-        template <typename T> requires std::is_floating_point_v<T>
-        static TimePoint fromSeconds(T seconds) noexcept {
-            return {static_cast<uint64_t>(seconds * kMicroSecondScale)};
-        }
+    TimeDelta& operator-=(const TimeDelta& rhs) noexcept {
+        microseconds_ -= rhs.microseconds_;
+        return *this;
+    }
 
-#pragma clang diagnostic pop
-        bool operator==(const TimePoint& rhs) const noexcept {
-            return microseconds == rhs.microseconds;
-        }
-        bool operator!=(const TimePoint& rhs) const noexcept {
-            return microseconds != rhs.microseconds;
-        }
-        bool operator<(const TimePoint& rhs) const noexcept {
-            return microseconds < rhs.microseconds;
-        }
-        bool operator>(const TimePoint& rhs) const noexcept {
-            return microseconds > rhs.microseconds;
-        }
-        bool operator<=(const TimePoint& rhs) const noexcept {
-            return microseconds <= rhs.microseconds;
-        }
-        bool operator>=(const TimePoint& rhs) const noexcept {
-            return microseconds >= rhs.microseconds;
-        }
+    auto operator<=>(const TimeDelta& rhs) const noexcept = default;
+};
 
-        [[nodiscard]] std::chrono::milliseconds toMilliSeconds() const noexcept;
-        [[nodiscard]] double second() const noexcept;
-        TimePoint operator+(std::chrono::milliseconds t) const noexcept;
-        TimePoint& operator+=(std::chrono::milliseconds t) noexcept;
-        TimePoint operator+(TimePoint t) const noexcept;
-        TimePoint& operator+=(TimePoint t) noexcept;
-        TimeDelta operator-(const TimePoint& other) const noexcept;
-        TimeDelta operator-(std::chrono::milliseconds other) const noexcept;
-        TimePoint operator+(const Time::TimeDelta& delta) const noexcept;
-        TimePoint& operator+=(const Time::TimeDelta& delta) noexcept;
-        TimePoint operator-(const Time::TimeDelta& delta) const noexcept;
-        TimePoint& operator-=(const TimeDelta& delta) noexcept;
-    };
-    static TimePoint nowTimeStamp() noexcept;
-    [[maybe_unused]] static std::chrono::milliseconds nowUTCTime() noexcept;
-    static std::chrono::seconds offsetFromUTC() noexcept;
-    static std::string localTimeStr() noexcept;
-    static std::string localShortTimeStr() noexcept;
+class TimePoint {
+ private:
+    uint64_t microseconds_{};
+
+ public:
+    explicit(false) constexpr TimePoint(uint64_t t = 0) noexcept : microseconds_(t) {}
+
+    [[nodiscard]] uint64_t point() const noexcept {
+        return microseconds_;
+    }
+
+    [[nodiscard]] std::chrono::milliseconds toMilliSeconds() const noexcept {
+        return std::chrono::milliseconds(microseconds_ / 1000);
+    }
+
+    [[nodiscard]] double millisecond() const noexcept {
+        return static_cast<double>(microseconds_) / kMillSecondScale;
+    }
+
+    [[nodiscard]] double second() const noexcept {
+        return static_cast<double>(microseconds_) / kMicroSecondScale;
+    }
+
+    static TimePoint fromMilliSeconds(std::chrono::milliseconds ms) noexcept {
+        return TimePoint(static_cast<uint64_t>(ms.count() * 1000));
+    }
+
+    static TimePoint fromMicroSeconds(std::chrono::microseconds micros) noexcept {
+        return TimePoint(static_cast<uint64_t>(micros.count()));
+    }
+
+    template <typename T>
+        requires std::is_floating_point_v<T>
+    static TimePoint fromSeconds(T seconds) noexcept {
+        return TimePoint(static_cast<uint64_t>(seconds * kMicroSecondScale));
+    }
+
+    auto operator<=>(const TimePoint& rhs) const noexcept = default;
+    bool operator==(const TimePoint& rhs) const noexcept = default;
+
+    auto operator<=>(std::chrono::milliseconds ms) const noexcept {
+        return *this <=> TimePoint::fromMilliSeconds(ms);
+    }
+
+    bool operator==(std::chrono::milliseconds ms) const noexcept {
+        return *this == TimePoint::fromMilliSeconds(ms);
+    }
+
+    TimePoint operator+(const TimeDelta& delta) const noexcept {
+        return TimePoint(microseconds_ + static_cast<uint64_t>(delta.point()));
+    }
+
+    TimePoint& operator+=(const TimeDelta& delta) noexcept {
+        microseconds_ += static_cast<uint64_t>(delta.point());
+        return *this;
+    }
+
+    TimePoint operator-(const TimeDelta& delta) const noexcept {
+        return TimePoint(microseconds_ - static_cast<uint64_t>(delta.point()));
+    }
+
+    TimePoint& operator-=(const TimeDelta& delta) noexcept {
+        microseconds_ -= static_cast<uint64_t>(delta.point());
+        return *this;
+    }
+
+    TimeDelta operator-(const TimePoint& other) const noexcept {
+        return TimeDelta(static_cast<int64_t>(microseconds_) -
+                         static_cast<int64_t>(other.microseconds_));
+    }
+
+    TimePoint operator+(std::chrono::milliseconds ms) const noexcept {
+        return *this + TimeDelta::fromMilliSeconds(ms);
+    }
+
+    TimePoint& operator+=(std::chrono::milliseconds ms) noexcept {
+        return *this += TimeDelta::fromMilliSeconds(ms);
+    }
+
+    TimeDelta operator-(std::chrono::milliseconds ms) const noexcept {
+        return *this - TimePoint::fromMilliSeconds(ms);
+    }
+
+    TimePoint operator+(TimePoint other) const noexcept {
+        return TimePoint(microseconds_ + other.microseconds_);
+    }
+
+    TimePoint& operator+=(TimePoint other) noexcept {
+        microseconds_ += other.microseconds_;
+        return *this;
+    }
+};
+
+// Monotonic (steady_clock): elapsed time and pacing only; not comparable across processes.
+TimePoint nowTimeStamp() noexcept;
+
+// Wall clock (system_clock, UTC epoch) in microseconds; jumps with NTP and manual changes.
+int64_t systemNowUs() noexcept;
+
+std::chrono::seconds offsetFromUTC() noexcept;
+std::string localTimeStr() noexcept;
+std::string localShortTimeStr() noexcept;
+
+class Deadline {
+ public:
+    explicit Deadline(std::chrono::milliseconds timeout) noexcept
+        : expirePoint_(nowTimeStamp() + timeout) {}
+
+    [[nodiscard]] bool isExpired() const noexcept {
+        return nowTimeStamp() >= expirePoint_;
+    }
+
+    [[nodiscard]] std::chrono::milliseconds remaining() const noexcept {
+        auto now = nowTimeStamp();
+        if (now >= expirePoint_) {
+            return std::chrono::milliseconds(0);
+        }
+        return (expirePoint_ - now).toMilliSeconds();
+    }
+
+ private:
+    TimePoint expirePoint_;
 };
 
 struct CTime {
-private:
-    constexpr static double kTimePrecision = std::numeric_limits<double>::epsilon();
-    constexpr static uint64_t kDefaultScale = 1000U;
-public:
+ private:
+    static constexpr double kTimePrecision = std::numeric_limits<double>::epsilon();
+    static constexpr uint64_t kDefaultScale = 1000U;
+
+ public:
     int64_t value;
     uint64_t scale = kDefaultScale;
 
-    CTime()
-        : value(0)
-        , scale(Time::kTimeInvalid) {
-    }
+    CTime() : value(0), scale(kTimeInvalid) {}
 
-    explicit CTime(int64_t value_, uint64_t scale_)
-        : value(value_)
-        , scale(scale_) {
-    }
+    explicit CTime(int64_t v, uint64_t s) : value(v), scale(s) {}
 
-    /// init with seconds
     explicit CTime(double t)
-        : value(static_cast<int64_t>(kDefaultScale * t))
-        , scale(kDefaultScale) {
-    }
+        : value(static_cast<int64_t>(kDefaultScale * t)), scale(kDefaultScale) {}
 
-    [[nodiscard]] inline double second() const noexcept {
-        bool isValid = this->isValid();
-        SAssert(isValid, "time is invalid");
-        if (isValid) {
-            return std::round(static_cast<double>(value) / static_cast<double>(scale) * 1000000.0) / 1000000.0;
+    [[nodiscard]] double second() const noexcept {
+        bool valid = isValid();
+        LogA(valid, "time is invalid");
+        if (valid) {
+            return std::round(static_cast<double>(value) / static_cast<double>(scale) * 1000000.0) /
+                   1000000.0;
         }
         return 0;
     }
 
-    inline bool operator==(const CTime& rhs) const noexcept {
-        return fabsl(second() - rhs.second()) < kTimePrecision;
+    [[nodiscard]] bool isValid() const noexcept {
+        return scale != kTimeInvalid;
     }
 
-    inline bool operator>(const CTime& rhs) const noexcept {
-        return (second() - rhs.second()) > kTimePrecision;
+    bool operator==(const CTime& rhs) const noexcept {
+        return std::fabs(second() - rhs.second()) < kTimePrecision;
     }
 
-    inline bool operator<(const CTime& rhs) const noexcept {
-        return (second() - rhs.second()) < -kTimePrecision;
+    std::partial_ordering operator<=>(const CTime& rhs) const noexcept {
+        auto diff = second() - rhs.second();
+        if (std::fabs(diff) < kTimePrecision) {
+            return std::partial_ordering::equivalent;
+        }
+        return diff > 0 ? std::partial_ordering::greater : std::partial_ordering::less;
     }
 
-    inline bool operator>=(const CTime& rhs) const noexcept {
-        return this->operator==(rhs) || this->operator>(rhs);
-    }
-
-    inline bool operator<=(const CTime& rhs) const noexcept {
-        return this->operator==(rhs) || this->operator<(rhs);
-    }
-
-    inline CTime operator-(const CTime& rhs) const noexcept {
+    CTime operator-(const CTime& rhs) const noexcept {
         auto t = second() - rhs.second();
         return CTime(static_cast<int64_t>(t * static_cast<double>(scale)), scale);
     }
 
-    inline CTime operator+(const CTime& rhs) const noexcept {
+    CTime operator+(const CTime& rhs) const noexcept {
         auto t = second() + rhs.second();
         return CTime(static_cast<int64_t>(t * static_cast<double>(scale)), scale);
-    }
-
-    [[nodiscard]] inline bool isValid() const noexcept {
-        return scale != Time::kTimeInvalid;
     }
 };
 
@@ -226,75 +258,61 @@ struct CTimeRange {
     CTime start;
     CTime duration;
 
-    CTimeRange()
-        : start()
-        , duration() {
+    CTimeRange() = default;
 
+    CTimeRange(CTime s, CTime d) : start(s), duration(d) {}
+
+    [[nodiscard]] CTime end() const noexcept {
+        return start + duration;
     }
 
-    [[maybe_unused]] CTimeRange(CTime start_, CTime duration_)
-        : start(start_)
-        , duration(duration_) {
-
+    [[nodiscard]] bool isValid() const noexcept {
+        return start.isValid() && duration.isValid();
     }
 
-    [[nodiscard]] inline bool operator==(const CTimeRange& rhs) const noexcept {
-        SAssert(isValid() && rhs.isValid(), "time is invalid");
+    bool operator==(const CTimeRange& rhs) const noexcept {
+        LogA(isValid() && rhs.isValid(), "time is invalid");
         if (!isValid() || !rhs.isValid()) {
             return false;
         }
         return start == rhs.start && duration == rhs.duration;
     }
 
-    [[nodiscard]] inline bool operator<(const CTimeRange& rhs) const noexcept {
-        SAssert(isValid() && rhs.isValid(), "time is invalid");
+    std::partial_ordering operator<=>(const CTimeRange& rhs) const noexcept {
+        LogA(isValid() && rhs.isValid(), "time is invalid");
+        if (!isValid() || !rhs.isValid()) {
+            return std::partial_ordering::unordered;
+        }
+        if (end() < rhs.start) {
+            return std::partial_ordering::less;
+        }
+        if (end() > rhs.start) {
+            return std::partial_ordering::greater;
+        }
+        return std::partial_ordering::equivalent;
+    }
+
+    [[nodiscard]] bool isOverlap(const CTimeRange& rhs) const noexcept {
         if (!isValid() || !rhs.isValid()) {
             return false;
         }
-        return end() < rhs.start;
+        return start.second() < rhs.end().second() && rhs.start.second() < end().second();
     }
 
-    [[nodiscard]] inline bool operator>(const CTimeRange& rhs) const noexcept {
-        SAssert(isValid() && rhs.isValid(), "time is invalid");
-        if (!isValid() || !rhs.isValid()) {
-            return false;
+    [[nodiscard]] CTimeRange overlap(const CTimeRange& rhs) const noexcept {
+        if (!isOverlap(rhs)) {
+            return {};
         }
-        return end() > rhs.start;
-    }
-
-    [[nodiscard]] inline bool isOverlap(const CTimeRange& rhs) const noexcept {
-        if (!isValid() || !rhs.isValid()) {
-            return false;
-        }
-        auto end = start.second() + duration.second();
-        auto rend = rhs.start.second() + rhs.duration.second();
-        if (rend < start.second() || rhs.start.second() > end) {
-            return false;
-        }
-        return true;
-    }
-
-    [[nodiscard]] inline CTime end() const noexcept {
-        return start + duration;
-    }
-
-    [[nodiscard]] inline bool isValid() const noexcept {
-        return start.isValid() && duration.isValid();
-    }
-
-    [[maybe_unused]] [[nodiscard]] inline CTimeRange overlap(const CTimeRange& rhs) const noexcept {
-        CTimeRange range;
-        if (!this->isOverlap(rhs)) {
-            return range;
-        }
-        auto end = this->end().second();
-        auto rend = rhs.end().second();
-        range.start = std::max(start, rhs.start);
-        range.duration = CTime(static_cast<int64_t>(std::min(end, rend)), start.scale) - range.start;
-        return range;
+        auto overlapStart = std::max(start, rhs.start);
+        auto overlapEnd = CTime(std::min(end().second(), rhs.end().second()));
+        return {overlapStart, overlapEnd - overlapStart};
     }
 };
 
-}
+}  // namespace slark::Time
 
-
+namespace slark {
+using Time::CTime;
+using Time::CTimeRange;
+using Time::Deadline;
+}  // namespace slark

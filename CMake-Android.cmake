@@ -1,29 +1,14 @@
 
-macro(add_android_sources TARGET_NAME)
+macro(add_android_interface)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fexceptions -frtti")
     find_library(ANDROID_LOG_LIB log)
     find_library(ANDROID_LIB android)
     find_library(ANDROID_GLESv3_LIB GLESv3)
     find_library(ANDROID_EGL_LIB EGL)
 
-    set(ANDROID_SOURCE_FILES src/platform/Android/sdk/src/main/cpp/*.cpp)
-    file(GLOB Android_FILES ${ANDROID_SOURCE_FILES})
-    target_sources(${TARGET_NAME} PUBLIC ${Android_FILES})
-    target_include_directories(${TARGET_NAME} PRIVATE src/platform/Android/sdk/src/main/cpp/)
-    target_include_directories(${TARGET_NAME} PUBLIC ${ANDROID_NDK_ROOT}/sources/android/native_app_glue)
+    # 产出 slark_jni (cpp 目录下的业务代码)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/platform/Android/sdk/src/main/cpp)
 
-    target_compile_definitions(${TARGET_NAME}
-        PUBLIC
-        ANDROID_PLATFORM
-        __ANDROID__
-        SLARK_ANDROID
-    )
-
-    target_link_libraries(${TARGET_NAME}
-            PUBLIC
-            ${ANDROID_LOG_LIB}
-            ${ANDROID_LIB}
-            ${ANDROID_GLESv3_LIB}
-            ${ANDROID_EGL_LIB}
-            )
+    # 产出 slark_jni_common (JNI 通用层)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/platform/Android/sdk/src/main/cpp/jni ${CMAKE_CURRENT_BINARY_DIR}/slark_jni_common)
 endmacro()

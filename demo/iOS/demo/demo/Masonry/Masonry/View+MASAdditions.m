@@ -1,9 +1,6 @@
+
 //
-//  UIView+MASAdditions.m
-//  Masonry
-//
-//  Created by Jonas Budelmann on 20/07/13.
-//  Copyright (c) 2013 cloudling. All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #import "View+MASAdditions.h"

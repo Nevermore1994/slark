@@ -1,13 +1,11 @@
 //
-// Created by Nevermore on 2024/7/28.
-// slark DecoderConfig
-// Copyright (c) 2024 Nevermore All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 #pragma once
 
+#include "AudioInfo.h"
 #include "IDecoder.h"
 #include "VideoInfo.h"
-#include "AudioInfo.h"
 
 namespace slark {
 
@@ -16,7 +14,7 @@ enum class DecodeMode {
     ByteBuffer,
 };
 
-struct AudioDecoderConfig: public DecoderConfig {
+struct AudioDecoderConfig : public DecoderConfig {
     uint16_t channels{};
     uint16_t bitsPerSample{};
     uint64_t sampleRate{};
@@ -41,14 +39,17 @@ struct AudioDecoderConfig: public DecoderConfig {
     }
 };
 
-struct VideoDecoderConfig: public DecoderConfig {
+struct VideoDecoderConfig : public DecoderConfig {
     uint16_t naluHeaderLength{};
+    uint16_t fps{};
     uint32_t width{};
     uint32_t height{};
+    uint8_t numRefFrames{};            // from SPS num_ref_frames
+    uint8_t maxNumReorderFrames{};     // from SPS VUI bitstream_restriction
     DataRefPtr sps;
     DataRefPtr pps;
     DataRefPtr vps;
-    
+
     ~VideoDecoderConfig() override = default;
 
     bool initWithVideoInfo(const std::shared_ptr<VideoInfo>& videoInfo) noexcept {
@@ -57,6 +58,7 @@ struct VideoDecoderConfig: public DecoderConfig {
         }
         mediaInfo = videoInfo->mediaInfo;
         naluHeaderLength = videoInfo->naluHeaderLength;
+        fps = videoInfo->fps;
         width = videoInfo->width;
         height = videoInfo->height;
         sps = videoInfo->sps;
@@ -65,8 +67,10 @@ struct VideoDecoderConfig: public DecoderConfig {
         timeScale = videoInfo->timeScale;
         profile = videoInfo->profile;
         level = videoInfo->level;
+        numRefFrames = videoInfo->numRefFrames;
+        maxNumReorderFrames = videoInfo->maxNumReorderFrames;
         return true;
     }
 };
 
-}
+}  // namespace slark

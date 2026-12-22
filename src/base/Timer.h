@@ -1,99 +1,72 @@
 //
-// Created by Nevermore on 2021/10/22.
-// slark Timer
-// Copyright (c) 2021 Nevermore All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
 #include <atomic>
-#include <functional>
-#include <unordered_map>
+#include <chrono>
+#include <cstdint>
+
+#include "MoveOnlyFunction.hpp"
 #include "Time.hpp"
 
 namespace slark {
 
-using TimerTask = std::function<void()>;
+using TimerTask = MoveOnlyFunction<void()>;
 
 struct TimerId {
-    static constexpr uint32_t kInvalidTimerId = 0;
-    uint32_t id_ = kInvalidTimerId;
+ private:
+    uint64_t id_ = kInvalidTimerId;
+
+ public:
+    static constexpr uint64_t kInvalidTimerId = 0;
 
     TimerId() = default;
 
 #pragma clang diagnostic push
 #pragma ide diagnostic ignored "google-explicit-constructor"
-    TimerId(uint32_t t) : id_(t) {}
 
-    operator uint32_t() const { return id_; }
+    TimerId(uint64_t t) : id_(t) {}
+
+    operator uint64_t() const {
+        return id_;
+    }
+
 #pragma clang diagnostic pop
 
-    [[nodiscard]]  bool isValid() const noexcept { return id_ != kInvalidTimerId; }
-};
+    [[nodiscard]] bool isValid() const noexcept {
+        return id_ != kInvalidTimerId;
+    }
 
-struct TimerIdHasher {
-    size_t operator()(const slark::TimerId& t) const noexcept {
-        return std::hash<uint32_t>{}(static_cast<uint32_t>(t));
+    uint64_t id() const noexcept {
+        return id_;
+    }
+
+    [[nodiscard]] bool operator==(const TimerId& other) const noexcept {
+        return id_ == other.id_;
+    }
+
+    static TimerId next() noexcept {
+        static std::atomic<uint64_t> counter{1};
+        return TimerId{counter.fetch_add(1, std::memory_order_relaxed)};
     }
 };
 
-struct TimerIdEqual {
-    bool operator()(const slark::TimerId& a, const slark::TimerId& b) const noexcept {
-        return a.id_ == b.id_;
-    }
-};
-
-enum class ExecuteMode {
-    Serial,
-    Parallel
-};
-
-struct TimerInfo {
+struct TimerEntry {
+    TimerId id;
     Time::TimePoint expireTime;
-    TimerId timerId{};
-    ExecuteMode mode = ExecuteMode::Serial;
-
+    TimerTask task;
     bool isLoop = false;
     std::chrono::milliseconds loopInterval{};
-
-    bool operator<(const TimerInfo& rhs) const noexcept;
-
-    bool operator>(const TimerInfo& rhs) const noexcept;
-
-    explicit TimerInfo(Time::TimePoint time);
-
-    TimerInfo(const TimerInfo& info) = default;
-
-    TimerInfo& operator=(const TimerInfo& info) = default;
-
-    TimerInfo(TimerInfo&& info) = default;
-
-    TimerInfo& operator=(TimerInfo&& info) = default;
+    bool isValid = true;
 };
 
-struct TimerInfoCompare {
-    bool operator()(const TimerInfo& lhs, const TimerInfo& rhs) const {
-        return lhs > rhs;
+}  // namespace slark
+
+template <>
+struct std::hash<slark::TimerId> {
+    size_t operator()(const slark::TimerId& id) const noexcept {
+        return std::hash<uint64_t>{}(id.id());
     }
 };
-
-struct Timer {
-    Timer();
-
-    Timer(Time::TimePoint timePoint, TimerTask f);
-
-    Timer(const Timer& timer) = delete;
-
-    Timer& operator=(const Timer& timer) = delete;
-
-    Timer(Timer&& timer) noexcept;
-
-    Timer& operator=(Timer&& timer) noexcept;
-
-public:
-    TimerInfo timerInfo;
-    TimerTask func;
-    std::atomic_bool isValid = true;
-};
-
-}

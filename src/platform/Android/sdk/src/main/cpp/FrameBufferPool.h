@@ -1,14 +1,15 @@
 //
-// Created by Nevermore- on 2025/5/8.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
-#include "FrameBuffer.h"
-#include "TexturePool.h"
-#include "NonCopyable.h"
 #include <list>
 #include <unordered_map>
+
+#include "FrameBuffer.h"
+#include "NonCopyable.h"
+#include "TexturePool.h"
 
 namespace slark {
 using FrameBufferRefPtrList = std::list<FrameBufferRefPtr>;
@@ -19,10 +20,7 @@ struct FrameBufferNode {
     FrameBufferRefPtrList useList;
     FrameBufferRefPtrList freeList;
 
-    explicit FrameBufferNode(uint8_t count)
-        : capacity(count) {
-
-    }
+    explicit FrameBufferNode(uint8_t count) : capacity(count) {}
 
     [[nodiscard]] bool isFull() const noexcept {
         return (useList.size() + freeList.size()) >= capacity;
@@ -31,26 +29,19 @@ struct FrameBufferNode {
     uint8_t capacity = kMaxFrameBufferCount;
 };
 
-class FrameBufferPool : public NonCopyable {
-public:
+class FrameBufferPool : public NonCopyMovable {
+ public:
     explicit FrameBufferPool(uint8_t maxSlotCount = kMaxFrameBufferCount)
-        : maxFrameBufferCount_(maxSlotCount),
-          texturePool_(std::make_shared<TexturePool>()) {
+        : maxFrameBufferCount_(maxSlotCount), texturePool_(std::make_shared<TexturePool>()) {}
 
-    }
+    ~FrameBufferPool() noexcept;
 
-    ~FrameBufferPool() noexcept override;
+    FrameBufferRefPtr acquire(uint32_t width, uint32_t height) noexcept;
 
-    FrameBufferRefPtr acquire(
-        uint32_t width,
-        uint32_t height
-    ) noexcept;
-
-private:
+ private:
     uint8_t maxFrameBufferCount_ = kMaxFrameBufferCount;
     std::unordered_map<std::string, FrameBufferNode> frameBufferPool_;
     std::shared_ptr<TexturePool> texturePool_;
 };
 
-} // slark
-
+}  // namespace slark

@@ -2,17 +2,26 @@ cmake_minimum_required(VERSION 3.20)
 
 include(GoogleTest)
 
-set(TEST_FILE_LISTS *.cpp)
-file(GLOB TEST_FILES ${TEST_FILE_LISTS})
-add_executable(http_test ${TEST_FILES})
-target_include_directories(${PROJECT_NAME} PRIVATE ../../src/base)
+file(GLOB HTTP_TEST_FILES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp
+)
 
-message("http test")
+add_executable(http_test ${HTTP_TEST_FILES})
+
+target_include_directories(http_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common
+)
+
 target_link_libraries(http_test
-        gtest
+        slark_base
+        slark_http
         gtest_main
-        pthread
-        http_request
-        slark)
+        gmock_main
+        pthread)
 
-gtest_add_tests(TARGET http_test)
+gtest_discover_tests(http_test
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        PROPERTIES
+        TIMEOUT 300
+        LABELS "http"
+)

@@ -1,117 +1,127 @@
 //
-// Created by Nevermore on 2021/10/22.
-// slark Thread
-// Copyright (c) 2021 Nevermore All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
+
 #pragma once
 
-#include <chrono>
-#include <shared_mutex>
-#include <condition_variable>
-#include <print>
-#include <thread>
-#include <functional>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <string_view>
-#include <type_traits>
-#include <concepts>
-#include "TimerPool.h"
-#include "Random.hpp"
+#include <thread>
+
+#include "Error.h"
+#include "MPSCQueue.hpp"
+#include "MoveOnlyFunction.hpp"
 #include "NonCopyable.h"
+#include "Time.hpp"
 
 namespace slark {
 
+using ThreadTask = MoveOnlyFunction<void()>;
 
-class Thread : public NonCopyable {
+class Thread : public NonCopyMovable, public std::enable_shared_from_this<Thread> {
+ public:
+    using WakeHook = std::function<void()>;
 
-public:
-    template <typename Func, typename ... Args>
-    requires std::is_invocable_v<Func, Args...>
-    Thread(std::string name, Func&& f, Args&& ... args)
-        : name_(std::move(name))
-        , lastRunTimeStamp_(0)
-        , func_(std::bind(std::forward<Func>(f), std::forward<Args>(args)...))
-        , worker_(&Thread::process, this) {
-        std::println("Thread create:{}", name_);
-    }
-    
-    template <typename Func, typename ... Args>
-    requires std::is_invocable_v<Func, Args...>
-    Thread(Func&& f, Args&& ... args)
-        : lastRunTimeStamp_(0)
-        , func_(std::bind(std::forward<Func>(f), std::forward<Args>(args)...))
-        , worker_(&Thread::process, this) {
-        
-    }
+    virtual ~Thread() noexcept;
 
-    ~Thread() noexcept override;
+    virtual bool isRunning() const noexcept;
+    bool isStopRequested() const noexcept;
+    bool hasExited() const noexcept;
+    bool isCurrentThread() const noexcept;
 
-    void start() noexcept;
+    virtual void stop() noexcept;
+    void join() noexcept;
+    void notify() noexcept;
 
-    void pause() noexcept;
+    Expected<void> postTask(ThreadTask task) noexcept;
+    Expected<void> postAndWait(ThreadTask task) noexcept;
 
-    void stop() noexcept;
-
-    TimerId runAt(Time::TimePoint timePoint, TimerTask func) noexcept;
-    
-    TimerId runAfter(std::chrono::milliseconds delayTime, TimerTask func) noexcept;
-
-    TimerId runLoop(std::chrono::milliseconds timeInterval, TimerTask func) noexcept;
-public:
-    [[nodiscard]] inline bool isRunning() const  noexcept {
-        std::shared_lock<std::shared_mutex> lock(mutex_);
-        return isRunning_;
+    bool isActive() const noexcept {
+        return isActive_.load(std::memory_order_acquire);
     }
 
-    [[nodiscard]] inline bool isExit() const noexcept {
-        std::shared_lock<std::shared_mutex> lock(mutex_);
-        return isExit_;
-    }
-
-    [[nodiscard]] inline Time::TimePoint getLastRunTimeStamp() const noexcept {
+    Time::TimePoint getLastRunTimeStamp() const noexcept {
         return lastRunTimeStamp_.load();
     }
 
-    [[nodiscard]] inline std::thread::id getId() const noexcept {
-        return worker_.get_id();
+    std::thread::id getId() const noexcept {
+        return id_.load(std::memory_order_acquire);
     }
 
-    [[nodiscard]] inline uint32_t getHashId() const noexcept {
-        return static_cast<uint32_t>(std::hash<std::thread::id>{}(worker_.get_id()));
+    uint64_t serial() const noexcept {
+        return serial_;
     }
 
-    [[nodiscard]] inline std::string_view getName() const noexcept {
-        return std::string_view(name_);
+    uint32_t getHashId() const noexcept {
+        return static_cast<uint32_t>(std::hash<std::thread::id>{}(getId()));
     }
 
-    void setInterval(std::chrono::milliseconds ms) noexcept {
-        std::lock_guard<std::shared_mutex> lock(mutex_);
-        interval_ = ms;
+    std::string getName() const noexcept;
+    void setThreadName(std::string_view name) noexcept;
+
+    class ScopedInactive {
+     public:
+        ScopedInactive() noexcept;
+        ~ScopedInactive() noexcept;
+        ScopedInactive(const ScopedInactive&) = delete;
+        ScopedInactive& operator=(const ScopedInactive&) = delete;
+
+     private:
+        Thread* thread_;
+    };
+
+    static void setCurrentActive(bool active) noexcept;
+
+ protected:
+    explicit Thread(std::string name, WakeHook wakeHook = {});
+
+    void startWorker(ThreadTask body);
+    void drainPendingWork() noexcept;
+    bool hasPendingWork() const noexcept;
+    void notifyWorker() noexcept;
+
+    // Called on the worker thread only; the predicate is evaluated under mutex_.
+    template <class Pred>
+    void waitForWork(Pred&& predicate) {
+        std::unique_lock lock(mutex_);
+        ScopedInactive guard;
+        cond_.wait(lock, [&] {
+            return isStopRequested() || hasPendingWork() || predicate();
+        });
     }
 
-    std::chrono::milliseconds interval() const noexcept {
-        std::shared_lock<std::shared_mutex> lock(mutex_);
-        return interval_;
-    }
+    void setActive(bool active) noexcept;
 
-    void setThreadName(std::string_view nameView) noexcept;
-private:
-    void process() noexcept;
-    
+ private:
+    static Thread* current() noexcept;
+    void runWorker(ThreadTask body) noexcept;
     void setup() noexcept;
-private:
-    bool isRunning_ = false;
-    bool isExit_ = false;
-    std::atomic<bool> isInit_ = false;
-    std::chrono::milliseconds interval_{0};
+    void invokeWakeHook() noexcept;
+
+ protected:
+    mutable std::mutex mutex_;
+    std::condition_variable cond_;
+    MPSCQueue<ThreadTask> taskQueue_;
+    std::atomic<bool> stopRequested_{false};
+
+ private:
     std::string name_;
-    mutable std::shared_mutex mutex_;
-    std::condition_variable_any cond_;
-    std::atomic<uint64_t> lastRunTimeStamp_;
-    std::function<void()> func_;
+    WakeHook wakeHook_;
+    std::atomic<bool> exited_{false};
+    std::atomic<bool> isActive_{false};
+    std::atomic<bool> nameDirty_{true};
+    std::atomic<std::thread::id> id_{};
+    std::atomic<uint64_t> lastRunTimeStamp_{0};
+    const uint64_t serial_;
+    std::mutex joinMutex_;
     std::thread worker_;
-    TimerPool timerPool_;
 };
 
-}//end namespace slark
-
+}  // namespace slark

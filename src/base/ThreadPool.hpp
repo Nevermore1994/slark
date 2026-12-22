@@ -1,34 +1,41 @@
 //
-// Created by Nevermore on 2025/4/23.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
-
 #pragma once
+#include <algorithm>
+#include <atomic>
 #include <condition_variable>
-#include <vector>
-#include <thread>
-#include <queue>
-#include <functional>
-#include <mutex>
-#include <expected>
 #include <future>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "Error.h"
 #include "Log.hpp"
+#include "MoveOnlyFunction.hpp"
 #include "NonCopyable.h"
 
 namespace slark {
+
+enum class JobPriority : uint8_t {
+    High = 0,
+    Normal = 1,
+    Low = 2,
+};
 
 struct ThreadPoolConfig {
     uint32_t threadCount = 4;
 };
 
-class ThreadPool: public NonCopyable {
-public:
+class ThreadPool : public NonCopyMovable {
+ public:
     explicit ThreadPool(const ThreadPoolConfig& config = ThreadPoolConfig{});
-    ~ThreadPool() override {
+
+    ~ThreadPool() {
         {
             std::unique_lock<std::mutex> lock(mutex_);
             shutdown_ = true;
         }
-
         notEmpty_.notify_all();
         for (auto& worker : workers_) {
             if (worker.joinable()) {
@@ -37,24 +44,56 @@ public:
         }
     }
 
-    template<class F, typename... Args>
-    auto submit(F&& f, Args&&... args) -> std::expected<std::future<std::invoke_result_t<F, Args...>>, bool>;
-
-    size_t getTaskCount() const noexcept {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return tasks_.size();
+    template <class F, typename... Args>
+    auto submit(F&& f, Args&&... args) -> Expected<std::future<std::invoke_result_t<F, Args...>>> {
+        return submitWithPriority(JobPriority::Normal, std::forward<F>(f),
+                                  std::forward<Args>(args)...);
     }
-    
+
+    template <class F, typename... Args>
+    auto submit(JobPriority priority, F&& f, Args&&... args)
+        -> Expected<std::future<std::invoke_result_t<F, Args...>>> {
+        return submitWithPriority(priority, std::forward<F>(f), std::forward<Args>(args)...);
+    }
+
+    template <class F, typename... Args>
+        requires std::is_invocable_v<F, Args...>
+    Expected<void> postJob(F&& f, Args&&... args) {
+        return postJobWithPriority(JobPriority::Normal, std::forward<F>(f),
+                                   std::forward<Args>(args)...);
+    }
+
+    template <class F, typename... Args>
+        requires std::is_invocable_v<F, Args...>
+    Expected<void> postJob(JobPriority priority, F&& f, Args&&... args) {
+        return postJobWithPriority(priority, std::forward<F>(f), std::forward<Args>(args)...);
+    }
+
+    size_t getJobCount() const noexcept {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return jobs_.size();
+    }
+
     void waitForAll() noexcept {
         std::unique_lock<std::mutex> lock(mutex_);
-        allTasksDone_.wait(lock, [this] {
-            return tasks_.empty() && activeThreads_ == 0;
+        allJobsDone_.wait(lock, [this] {
+            return jobs_.empty() && activeCount_ == 0;
         });
     }
-    
+
+    // Remove all pending jobs and invoke cancel callbacks synchronously
     void clear() noexcept {
-        std::lock_guard<std::mutex> lock(mutex_);
-        tasks_.clear();
+        std::vector<Job> jobsToCancel;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            jobsToCancel = std::move(jobs_);
+            jobs_.clear();
+        }
+        for (auto& job : jobsToCancel) {
+            if (job.cancel) {
+                job.cancel();
+            }
+        }
     }
 
     size_t getThreadCount() const noexcept {
@@ -65,83 +104,161 @@ public:
         return shutdown_;
     }
 
-private:
-    void initThreads();
+ private:
+    struct Job {
+        JobPriority priority;
+        uint64_t sequence;
+        MoveOnlyFunction<void()> func;
+        MoveOnlyFunction<void()> cancel;  // cancel callback, lets the future return
+
+        bool operator>(const Job& other) const noexcept {
+            if (priority != other.priority) {
+                return static_cast<uint8_t>(priority) > static_cast<uint8_t>(other.priority);
+            }
+            return sequence > other.sequence;
+        }
+    };
+
+    template <class F, typename... Args>
+    auto submitWithPriority(JobPriority priority, F&& f, Args&&... args)
+        -> Expected<std::future<std::invoke_result_t<F, Args...>>>;
+
+    template <class F, typename... Args>
+        requires std::is_invocable_v<F, Args...>
+    Expected<void> postJobWithPriority(JobPriority priority, F&& f, Args&&... args);
+
+    void enqueueJobLocked(Job job) noexcept;
     void workThread();
 
     std::vector<std::thread> workers_;
-    std::deque<std::function<void()>> tasks_;
-    
+    std::vector<Job> jobs_;
     mutable std::mutex mutex_;
     std::condition_variable notEmpty_;
-    std::condition_variable allTasksDone_;
-    
+    std::condition_variable allJobsDone_;
     std::atomic<bool> shutdown_{false};
-    std::atomic<size_t> activeThreads_{0};
-    
-    ThreadPoolConfig config_;
+    std::atomic<size_t> activeCount_{0};
+    std::atomic<uint64_t> sequenceCounter_{0};
 };
 
-inline ThreadPool::ThreadPool(const ThreadPoolConfig& config) : config_(config) {
-    initThreads();
+inline ThreadPool::ThreadPool(const ThreadPoolConfig& config) {
+    for (uint32_t i = 0; i < config.threadCount; ++i) {
+        workers_.emplace_back([this] {
+            workThread();
+        });
+    }
 }
 
-inline void ThreadPool::initThreads() {
-    for (uint32_t i = 0; i < config_.threadCount; ++i) {
-        workers_.emplace_back([this] { workThread(); });
-    }
+inline void ThreadPool::enqueueJobLocked(Job job) noexcept {
+    jobs_.push_back(std::move(job));
+    std::push_heap(jobs_.begin(), jobs_.end(), std::greater<>{});
 }
 
 inline void ThreadPool::workThread() {
     while (true) {
-        std::function<void()> task;
+        MoveOnlyFunction<void()> job;
+
         {
             std::unique_lock<std::mutex> lock(mutex_);
             notEmpty_.wait(lock, [this] {
-                return shutdown_ || !tasks_.empty();
+                return !jobs_.empty() || shutdown_.load();
             });
 
-            if (shutdown_ && tasks_.empty()) {
+            if (shutdown_.load() && jobs_.empty()) {
                 return;
             }
-
-            task = std::move(tasks_.front());
-            tasks_.pop_front();
+            ++activeCount_;
+            std::pop_heap(jobs_.begin(), jobs_.end(), std::greater<>{});
+            job = std::move(jobs_.back().func);
+            jobs_.pop_back();
         }
 
-        ++activeThreads_;
         try {
-            task();
+            job();
         } catch (...) {
-            LogE("error in executing task");
+            LogE("error in executing job");
         }
-        --activeThreads_;
-        allTasksDone_.notify_all();
+
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            --activeCount_;
+            if (jobs_.empty() && activeCount_ == 0) {
+                allJobsDone_.notify_all();
+            }
+        }
     }
 }
 
-template<class F, typename... Args>
-auto ThreadPool::submit(F&& f, Args&&... args) 
-    -> std::expected<std::future<std::invoke_result_t<F, Args...>>, bool>
-{
+template <class F, typename... Args>
+auto ThreadPool::submitWithPriority(JobPriority priority, F&& f, Args&&... args)
+    -> Expected<std::future<std::invoke_result_t<F, Args...>>> {
     using ReturnType = std::invoke_result_t<F, Args...>;
-    
-    auto task = std::make_shared<std::packaged_task<ReturnType()>>(
-        std::bind(std::forward<F>(f), std::forward<Args>(args)...)
-    );
 
-    std::future<ReturnType> future = task->get_future();
+    // Use a promise to hold the shared state; cancel can set an exception directly
+    // without disturbing the future binding
+    auto promise = std::make_shared<std::promise<ReturnType>>();
+    std::future<ReturnType> future = promise->get_future();
+
     {
         std::unique_lock<std::mutex> lock(mutex_);
         if (shutdown_) {
             LogE("The thread pool is exiting");
-            return std::unexpected(false);
+            return std::unexpected(Error::InvalidOperation);
         }
-        tasks_.emplace_back([task]() { (*task)(); });
+
+        auto fn = [f = std::forward<F>(f), ... capturedArgs = std::forward<Args>(args)]() mutable {
+            return f(std::move(capturedArgs)...);
+        };
+
+        enqueueJobLocked(Job{
+            .priority = priority,
+            .sequence = sequenceCounter_.fetch_add(1, std::memory_order_relaxed),
+            .func =
+                [task = std::move(fn), promise]() mutable {
+                    try {
+                        if constexpr (std::is_void_v<ReturnType>) {
+                            task();
+                            promise->set_value();
+                        } else {
+                            promise->set_value(task());
+                        }
+                    } catch (...) {
+                        promise->set_exception(std::current_exception());
+                    }
+                },
+            .cancel =
+                [promise]() {
+                    promise->set_exception(
+                        std::make_exception_ptr(std::runtime_error("Job cancelled")));
+                },
+        });
     }
-    
+
     notEmpty_.notify_one();
     return future;
 }
 
+template <class F, typename... Args>
+    requires std::is_invocable_v<F, Args...>
+Expected<void> ThreadPool::postJobWithPriority(JobPriority priority, F&& f, Args&&... args) {
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (shutdown_) {
+            return std::unexpected(Error::InvalidOperation);
+        }
+
+        enqueueJobLocked(Job{
+            .priority = priority,
+            .sequence = sequenceCounter_.fetch_add(1, std::memory_order_relaxed),
+            .func =
+                [fn = std::forward<F>(f), ... capturedArgs = std::forward<Args>(args)]() mutable {
+                    fn(std::move(capturedArgs)...);
+                },
+            .cancel = {},
+        });
+    }
+
+    notEmpty_.notify_one();
+    return {};
 }
+
+}  // namespace slark

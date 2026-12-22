@@ -1,9 +1,11 @@
 //
-// Created by Nevermore on 2025/3/6.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #include "NativeDecoderManager.h"
+
 #include <utility>
+
 #include "NativeHardwareDecoder.h"
 
 namespace slark {
@@ -22,9 +24,8 @@ void NativeDecoder::close() noexcept {
     }
     NativeHardwareDecoder::release(decoderId_);
     NativeDecoderManager::shareInstance().remove(decoderId_);
-    LogI("release video decoder:{}",
-         decoderId_);
+    LogI("release video decoder:{}", decoderId_);
     decoderId_.clear();
 }
 
-}
+}  // namespace slark

@@ -1,5 +1,5 @@
 //
-// Created by Nevermore- on 2025/6/22.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
@@ -11,7 +11,7 @@
 namespace slark {
 
 class VideoDecodeResource {
-public:
+ public:
     explicit VideoDecodeResource(std::string playerId);
 
     ~VideoDecodeResource() noexcept;
@@ -24,17 +24,15 @@ public:
 
     void attachContext(EGLSurface surface) noexcept;
 
-    FrameBufferRefPtr acquire(
-        uint32_t width,
-        uint32_t height
-    ) noexcept;
+    FrameBufferRefPtr acquire(uint32_t width, uint32_t height) noexcept;
 
     [[nodiscard]] bool isValid() const noexcept {
         return context_ != nullptr && frameBufferPool_ != nullptr;
     }
 
     void init() noexcept;
-private:
+
+ private:
     std::string playerId_;
     std::shared_ptr<AndroidEGLContext> context_;
     std::unique_ptr<FrameBufferPool> frameBufferPool_;
@@ -42,6 +40,4 @@ private:
 
 using VideoDecodeResourceManager = Manager<VideoDecodeResource>;
 
-} // slark
-
-
+}  // namespace slark

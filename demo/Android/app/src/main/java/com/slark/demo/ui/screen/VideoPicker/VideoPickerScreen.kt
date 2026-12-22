@@ -1,15 +1,23 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
 package com.slark.demo.ui.screen.VideoPicker
 
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,12 +36,11 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun VideoPickerScreen(
+    innerPadding: PaddingValues = PaddingValues(),
     onResult: (List<Uri>) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var videoItems by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    val selectedItems = remember { mutableStateListOf<Uri>() }
 
     LaunchedEffect(Unit) {
         val videos = withContext(Dispatchers.IO) {
@@ -43,42 +50,25 @@ fun VideoPickerScreen(
     }
 
     Scaffold(
-        bottomBar = {
-            if (selectedItems.isNotEmpty()) {
-                Button(
-                    onClick = { onResult(selectedItems.toList()) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    Text("确定（${selectedItems.size}）")
-                }
-            }
+        topBar = {
+            @OptIn(ExperimentalMaterial3Api::class)
+            TopAppBar(title = { Text("Local Player") })
         }
     ) { paddingValues ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 100.dp),
-            contentPadding = paddingValues,
+            contentPadding = PaddingValues(
+                top = paddingValues.calculateTopPadding(),
+                bottom = maxOf(paddingValues.calculateBottomPadding(), innerPadding.calculateBottomPadding())
+            ),
             modifier = Modifier.fillMaxSize()
         ) {
             items(videoItems) { video ->
-                val isSelected = selectedItems.contains(video.uri)
                 Box(
                     modifier = Modifier
                         .padding(4.dp)
                         .aspectRatio(1f)
-                        .clickable {
-                            if (isSelected) {
-                                selectedItems.remove(video.uri)
-                            } else {
-                                selectedItems.add(video.uri)
-                            }
-                        }
-                        .border(
-                            2.dp,
-                            if (isSelected) Color.Green else Color.Transparent,
-                            RoundedCornerShape(8.dp)
-                        )
+                        .clickable { onResult(listOf(video.uri)) }
                 ) {
                     VideoThumbnail(video.uri, Modifier.fillMaxSize())
                     Text(
@@ -98,7 +88,7 @@ fun VideoPickerScreen(
 
 object ImageLoaderFactory {
     private var imageLoader: ImageLoader? = null
-    private const val MEMORY_CACHE_SIZE = 20 * 1024 * 1024 // 20MB
+    private const val MEMORY_CACHE_SIZE = 20 * 1024 * 1024
 
     fun create(context: Context): ImageLoader {
         if (imageLoader == null) {

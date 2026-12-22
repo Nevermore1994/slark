@@ -1,3 +1,9 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
+
 package com.slark.api
 
 import com.slark.sdk.SlarkPlayerImpl
@@ -89,6 +95,11 @@ interface SlarkPlayer {
     fun currentTime(): Double
 
     /**
+     * PotPlayer-style diagnostics text; refresh it periodically, not per frame.
+     */
+    fun debugSnapshot(): String
+
+    /**
      * Request a render update with the given texture ID and size.
      * This method is used to request a render update for the player.
      */
@@ -105,6 +116,16 @@ interface SlarkPlayer {
      * The rotation can be 0, 90, 180, or 270 degrees.
      */
     fun setRotation(rotation: Rotation)
+
+    /**
+     * Whether the player has a video track.
+     */
+    val hasVideo: Boolean
+
+    /**
+     * Whether the current media supports seek (e.g. HTTP servers ignoring Range are not seekable).
+     */
+    val isSeekable: Boolean
 
     /**
      * Handle background state changes.

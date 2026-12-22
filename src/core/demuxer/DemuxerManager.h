@@ -1,30 +1,26 @@
-
 //
-//  DemuxerManager.hpp
-//  slark
-//
-//  Created by Nevermore on 2022/5/2.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
-#include "IDemuxer.h"
-#include "NonCopyable.h"
 #include <memory>
 #include <unordered_set>
 
+#include "IDemuxer.h"
+#include "NonCopyable.h"
+
 namespace slark {
 
-class DemuxerManager : public slark::NonCopyable {
-
-public:
+class DemuxerManager : public slark::NonCopyMovable {
+ public:
     static DemuxerManager& shareInstance();
 
     DemuxerManager();
 
-    ~DemuxerManager() override = default;
+    ~DemuxerManager() = default;
 
-public:
+ public:
     void init() noexcept;
 
     bool contains(DemuxerType type) const noexcept;
@@ -33,10 +29,10 @@ public:
 
     std::shared_ptr<IDemuxer> create(DemuxerType type) const noexcept;
 
-private:
+ private:
     std::unordered_map<DemuxerType, DemuxerInfo> demuxers_;
 };
 
-}
+}  // namespace slark
 
 /* DemuxerManager_hpp */

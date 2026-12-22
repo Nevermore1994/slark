@@ -1,394 +1,240 @@
 //
-// Created by Nevermore on 2025/3/6.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #include "NativeHardwareDecoder.h"
-#include "NativeDecoderManager.h"
+
 #include "AVFrame.hpp"
 #include "JNICache.h"
+#include "JNICall.h"
+#include "JNIEnvGuard.h"
+#include "JNIMarshal.h"
+#include "JNINames.h"
 #include "JNISignature.h"
-#include "JNIHelper.h"
-#include "JNIEnvGuard.hpp"
+#include "NativeDecoderManager.h"
 
 using namespace slark;
 using namespace slark::JNI;
-constexpr std::string_view kMediaCodecDecoderClass = "com/slark/sdk/MediaCodecDecoder";
+constexpr std::string_view kMediaCodecDecoderClass = JavaClass::MediaCodecDecoder;
 
-DecoderErrorCode Native_HardwareDecoder_sendPacket(
-    JNIEnv *env,
-    std::string_view decoderId,
-    DataPtr& data,
-    int64_t pts,
-    NativeDecodeFlag flag,
-    bool isVideo
-) {
+Error Native_HardwareDecoder_sendPacket(JNIEnv* env,
+                                        std::string_view decoderId,
+                                        DataPtr& data,
+                                        int64_t pts,
+                                        NativeDecodeFlag flag,
+                                        PacketType type) {
     if ((data == nullptr || data->empty()) && flag != NativeDecodeFlag::EndOfStream) {
         LogE("data error");
-        return DecoderErrorCode::InputDataError;
+        return Error::CodecInputError;
     }
-    auto decoderClass = JNICache::shareInstance().getClass(
-        env,
-        kMediaCodecDecoderClass
-    );
-    if (!decoderClass) {
-        LogE("create decoder failed, not found video decoder class");
-        return DecoderErrorCode::Unknown;
-    }
-    auto methodSignature = JNI::makeJNISignature(
-        JNI::Int,
-        JNI::String,
-        JNI::makeArray(JNI::Byte),
-        JNI::Long,
-        JNI::Int
-    );
-    auto methodId = JNICache::shareInstance().getStaticMethodId(
-        decoderClass,
-        "sendPacket",
-        methodSignature
-    );
-    if (!methodId) {
-        LogE("create decoder failed, not found send data method");
-        return DecoderErrorCode::Unknown;
-    }
-    JNIReference<jbyteArray> byteArray(
-        env,
-        nullptr
-    );
+    JNIReference<jbyteArray> byteArray(env, nullptr);
     if (flag != NativeDecodeFlag::EndOfStream) {
-        if (isVideo) {
-            // For video, need to prepend NALU header, Annex b format
-            Data naluHeader(4);
-            naluHeader.rawData[0] = 0x00;
-            naluHeader.rawData[1] = 0x00;
-            naluHeader.rawData[2] = 0x00;
-            naluHeader.rawData[3] = 0x01;
-            naluHeader.length = 4;
-            byteArray = ToJVM::toNaluByteArray(env, data->view());
+        if (type == PacketType::Video) {
+            byteArray = ToJVM::naluBytes(env, *data, /*skipExistingHeader=*/true);
         } else {
-            // For audio, use the raw data directly
-            auto view = data->view();
-            byteArray = ToJVM::toByteArray(env, data->view());
+            byteArray = ToJVM::bytes(env, *data);
         }
     } else {
-        byteArray = ToJVM::toByteArray(env, DataView());
+        // On EndOfStream, byteArray stays null; the Kotlin-side flag check runs first
+        // and never accesses byteArray
     }
 
-    auto jDecodeId = ToJVM::toString(
-        env,
-        decoderId
-    );
-    int res = env->CallStaticIntMethod(
-        decoderClass.get(),
-        methodId.get(),
-        jDecodeId.detach(),
-        byteArray.detach(),
-        static_cast<jlong>(pts),
-        static_cast<jint>(flag)
-    );
-    return static_cast<DecoderErrorCode>(res);
+    int res = JNI::JNICall::callStatic<int32_t>(
+                  env, kMediaCodecDecoderClass, JavaMethod::SendPacket,
+                  JNI::JObjectWithSig(ToJVM::str(env, decoderId), JNI::Sig::String),
+                  JNI::JObjectWithSig(std::move(byteArray), JNI::Sig::ByteArray),
+                  static_cast<int64_t>(pts), static_cast<int32_t>(flag))
+                  .value_or(static_cast<int32_t>(Error::CodecError));
+    return static_cast<Error>(res);
+}
+
+static ObjectReference buildVideoDecoderConfig(JNIEnv* env,
+                                               const std::shared_ptr<VideoDecoderConfig>& cfg,
+                                               DecodeMode mode) {
+    constexpr std::string_view kConfigClass = JavaClass::VideoDecoderConfig;
+    constexpr std::string_view kDecodeModeClass = JavaClass::DecodeMode;
+    const char* modeFieldName =
+        (mode == DecodeMode::Texture) ? JavaEnumValue::Texture : JavaEnumValue::ByteBuffer;
+    auto modeEnum = JNICache::instance().getEnumField(env, kDecodeModeClass, modeFieldName);
+    if (!modeEnum) {
+        LogE("not found DecodeMode enum field: {}", modeFieldName);
+        return {env, nullptr};
+    }
+    return JNI::JNICall::create(
+        env, kConfigClass, static_cast<int32_t>(cfg->width), static_cast<int32_t>(cfg->height),
+        static_cast<int32_t>(cfg->profile), static_cast<int32_t>(cfg->level),
+        JNI::JObjectWithSig(std::move(modeEnum), JNI::makeObject(kDecodeModeClass)));
 }
 
 std::string Native_HardwareDecoder_createVideoDecoder(
-    JNIEnv *env,
+    JNIEnv* env,
     const std::shared_ptr<VideoDecoderConfig>& decoderConfig,
-    DecodeMode mode
-) {
+    DecodeMode mode) {
     if (!decoderConfig) {
         LogE("config is nullptr");
         return {};
     }
-    auto decoderClass = JNICache::shareInstance().getClass(
-        env,
-        kMediaCodecDecoderClass
-    );
-    if (!decoderClass) {
-        LogE("create decoder failed, not found video decoder class");
+    constexpr std::string_view kConfigClass = JavaClass::VideoDecoderConfig;
+    auto configObj = buildVideoDecoderConfig(env, decoderConfig, mode);
+    if (!configObj) {
+        LogE("build VideoDecoderConfig failed");
         return {};
-    }
-    auto methodSignature = JNI::makeJNISignature(
-        JNI::String,
-        JNI::String,
-        JNI::makeArray(JNI::Int)
-    );
-    auto createDecoderMethod = JNICache::shareInstance().getStaticMethodId(
-        decoderClass,
-        "createVideoDecoder",
-        methodSignature
-    );
-    if (!createDecoderMethod) {
-        LogE("create decoder failed, not found decoder method");
-        return {};
-    }
-    auto videoInfo = ToJVM::toIntArray(
-        env,
-        {
-            static_cast<int>(decoderConfig->width),
-            static_cast<int>(decoderConfig->height),
-            static_cast<int>(decoderConfig->profile),
-            static_cast<int>(decoderConfig->level),
-            static_cast<int>(mode),
-        }
-    );
-    auto jMediaInfo = ToJVM::toString(
-        env,
-        decoderConfig->mediaInfo
-    );
-    auto jDecoderId = reinterpret_cast<jstring>(env->CallStaticObjectMethod(
-        decoderClass.get(),
-        createDecoderMethod.get(),
-        jMediaInfo.detach(),
-        videoInfo.detach())
-    );
-
-    auto decoderId = FromJVM::toString(
-        env,
-        jDecoderId
-    );
-    if (decoderId.empty()) {
-        LogE("create video decoder failed, decoderId is empty");
-        return {};
-    } else {
-        LogI("create video decoder:{}", decoderId);
     }
 
+    // Build CSD data (Annex B: start code + NAL), passed via MediaFormat csd-0 without
+    // consuming an input slot
     auto decoderInfo = std::make_unique<Data>();
-    Data naluHeader(4);
-    naluHeader.rawData[0] = 0x00;
-    naluHeader.rawData[1] = 0x00;
-    naluHeader.rawData[2] = 0x00;
-    naluHeader.rawData[3] = 0x01;
-    naluHeader.length = 4;
-    decoderInfo->append(naluHeader);
-    decoderInfo->append(*decoderConfig->sps);
-    decoderInfo->append(naluHeader);
-    decoderInfo->append(*decoderConfig->pps);
+    static constexpr uint8_t kNaluStartCode[] = {0x00, 0x00, 0x00, 0x01};
+    Data naluHeader(4, kNaluStartCode);
     if (decoderConfig->vps) {
         decoderInfo->append(naluHeader);
         decoderInfo->append(*decoderConfig->vps);
     }
-    Native_HardwareDecoder_sendPacket(
-        env,
-        decoderId,
-        decoderInfo,
-        0,
-        NativeDecodeFlag::CodecConfig,
-        true
-    );
+    decoderInfo->append(naluHeader);
+    decoderInfo->append(*decoderConfig->sps);
+    decoderInfo->append(naluHeader);
+    decoderInfo->append(*decoderConfig->pps);
+    auto csdBytes = ToJVM::naluBytes(env, *decoderInfo, /*skipExistingHeader=*/true);
+
+    auto jDecoderId = JNI::JNICall::callStatic<jobject>(
+        env, kMediaCodecDecoderClass, JavaMethod::CreateVideoDecoder,
+        JNI::ReturnSig{JNI::Sig::String},
+        JNI::JObjectWithSig(ToJVM::str(env, decoderConfig->mediaInfo), JNI::Sig::String),
+        JNI::JObjectWithSig(std::move(configObj), JNI::makeObject(kConfigClass)),
+        JNI::JObjectWithSig(std::move(csdBytes), JNI::Sig::ByteArray));
+    auto decoderId =
+        jDecoderId ? FromJVM::str(env, reinterpret_cast<jstring>(jDecoderId.get())) : std::string{};
+    if (decoderId.empty()) {
+        LogE("create video decoder failed, decoderId is empty");
+        return {};
+    }
+    LogI("create video decoder:{}", decoderId);
     return decoderId;
+}
+
+static ObjectReference buildAudioDecoderConfig(JNIEnv* env,
+                                               const std::shared_ptr<AudioDecoderConfig>& cfg) {
+    constexpr std::string_view kConfigClass = JavaClass::AudioDecoderConfig;
+    return JNI::JNICall::create(env, kConfigClass, static_cast<int32_t>(cfg->sampleRate),
+                                static_cast<int32_t>(cfg->channels),
+                                static_cast<int32_t>(cfg->profile),
+                                static_cast<int32_t>(cfg->samplingFrequencyIndex),
+                                static_cast<int32_t>(cfg->audioObjectTypeExt),
+                                static_cast<int32_t>(cfg->samplingFreqIndexExt));
 }
 
 std::string Native_HardwareDecoder_createAudioDecoder(
-    JNIEnv *env,
-    const std::shared_ptr<AudioDecoderConfig>& decoderConfig
-) {
-    auto decoderClass = JNICache::shareInstance().getClass(
-        env,
-        kMediaCodecDecoderClass
-    );
-    if (!decoderClass) {
-        LogE("create decoder failed, not found audio decoder class");
-        return "";
+    JNIEnv* env,
+    const std::shared_ptr<AudioDecoderConfig>& decoderConfig) {
+    constexpr std::string_view kConfigClass = JavaClass::AudioDecoderConfig;
+    auto configObj = buildAudioDecoderConfig(env, decoderConfig);
+    if (!configObj) {
+        LogE("build AudioDecoderConfig failed");
+        return {};
     }
-    auto methodSignature = JNI::makeJNISignature(
-        JNI::String,
-        JNI::String,
-        JNI::makeArray(JNI::Int)
-    );
-    auto createDecoderMethod = JNICache::shareInstance().getStaticMethodId(
-        decoderClass,
-        "createAudioDecoder",
-        methodSignature
-    );
-    if (!createDecoderMethod) {
-        LogE("create decoder failed, not found decoder method");
-        return "";
-    }
-    auto jMediaInfo = ToJVM::toString(
-        env,
-        decoderConfig->mediaInfo
-    );
-    auto extraInfo = ToJVM::toIntArray(
-        env,
-        {
-            static_cast<int>(decoderConfig->sampleRate),
-            static_cast<int>(decoderConfig->channels),
-            static_cast<int>(decoderConfig->profile),
-            static_cast<int>(decoderConfig->samplingFrequencyIndex),
-            static_cast<int>(decoderConfig->audioObjectTypeExt),
-            static_cast<int>(decoderConfig->samplingFreqIndexExt)
-        }
-    );
-    auto jDecoderId = reinterpret_cast<jstring>(env->CallStaticObjectMethod(
-        decoderClass.get(),
-        createDecoderMethod.get(),
-        jMediaInfo.detach(),
-        extraInfo.detach()
-    ));
-    auto decoderId = FromJVM::toString(
-        env,
-        jDecoderId
-    );
-    return decoderId;
+    // ReturnSig pins the return type to String instead of deducing jobject(Ljava/lang/Object;)
+    auto jDecoderId = JNI::JNICall::callStatic<jobject>(
+        env, kMediaCodecDecoderClass, JavaMethod::CreateAudioDecoder,
+        JNI::ReturnSig{JNI::Sig::String},
+        JNI::JObjectWithSig(ToJVM::str(env, decoderConfig->mediaInfo), JNI::Sig::String),
+        JNI::JObjectWithSig(std::move(configObj), JNI::makeObject(kConfigClass)));
+    return jDecoderId ? FromJVM::str(env, reinterpret_cast<jstring>(jDecoderId.get()))
+                      : std::string{};
 }
 
-void Native_HardwareDecoder_releaseDecoder(
-    JNIEnv *env,
-    std::string_view decoderId
-) {
-    auto decoderClass = JNICache::shareInstance().getClass(
-        env,
-        kMediaCodecDecoderClass
-    );
-    if (!decoderClass) {
-        LogE("create decoder failed, not found video decoder class");
-        return;
-    }
-    auto methodSignature = JNI::makeJNISignature(
-        JNI::Void,
-        JNI::String
-    );
-    auto methodId = JNICache::shareInstance().getStaticMethodId(
-        decoderClass,
-        "releaseDecoder",
-        methodSignature
-    );
-    if (!methodId) {
-        LogE("create decoder failed, not found decoder method");
-        return;
-    }
-    jstring jDecodeId = env->NewStringUTF(decoderId.data());
-    env->CallStaticVoidMethod(
-        decoderClass.get(),
-        methodId.get(),
-        jDecodeId
-    );
+void Native_HardwareDecoder_releaseDecoder(JNIEnv* env, std::string_view decoderId) {
+    JNI::JNICall::callStatic<void>(env, kMediaCodecDecoderClass, JavaMethod::ReleaseDecoder,
+                                   std::string(decoderId));
 }
 
-void Native_HardwareDecoder_flush(
-    JNIEnv *env,
-    std::string_view decoderId
-) {
-    constexpr std::string_view kActionClass = "com/slark/sdk/MediaCodecDecoder$Action";
-    auto decoderClass = JNICache::shareInstance().getClass(
-        env,
-        kMediaCodecDecoderClass
-    );
-    if (!decoderClass) {
-        LogE("create decoder failed, not found video decoder class");
+void Native_HardwareDecoder_flush(JNIEnv* env, std::string_view decoderId) {
+    constexpr std::string_view kActionClass = JavaClass::MediaCodecDecoderAction;
+    auto enumValue = JNICache::instance().getEnumField(env, kActionClass, JavaEnumValue::Flush);
+    if (!enumValue) {
+        LogE("not found Flush enum field");
         return;
     }
-    jstring jDecoderId = env->NewStringUTF(decoderId.data());
-    auto enumValue = JNICache::shareInstance().getEnumField(
-        env,
-        kActionClass,
-        "Flush"
-    );
-    auto methodSignature = JNI::makeJNISignature(
-        JNI::Void,
-        JNI::String,
-        JNI::makeObject(kActionClass));
-    auto methodId = JNICache::shareInstance().getStaticMethodId(
-        decoderClass,
-        "doAction",
-        methodSignature
-    );
-    env->CallStaticVoidMethod(
-        decoderClass.get(),
-        methodId.get(),
-        jDecoderId,
-        enumValue.get()
-    );
+    JNI::JNICall::callStatic<void>(
+        env, kMediaCodecDecoderClass, JavaMethod::DoAction,
+        JNI::JObjectWithSig(ToJVM::str(env, decoderId), JNI::Sig::String),
+        JNI::JObjectWithSig(std::move(enumValue), JNI::makeObject(kActionClass)));
 }
 
-//only for audio decoder
-extern "C"
-JNIEXPORT void JNICALL
-Java_com_slark_sdk_MediaCodecDecoder_processRawData(
-    JNIEnv *env,
-    jobject /* thiz */,
-    jstring jDecoderId,
-    jbyteArray byteBuffer,
-    jlong pts,
-    jboolean isCompleted
-) {
+extern "C" JNIEXPORT void JNICALL
+Java_com_slark_sdk_MediaCodecDecoder_processRawData(JNIEnv* env,
+                                                    jobject /* thiz */,
+                                                    jstring jDecoderId,
+                                                    jbyteArray byteBuffer,
+                                                    jlong pts,
+                                                    jboolean isCompleted) {
     using namespace slark;
-    LogI("native decode success:{}",
-         pts);
-    auto decoderId = FromJVM::toString(
-        env,
-        jDecoderId
-    );
-    //send to manager
+    auto decoderId = FromJVM::str(env, jDecoderId);
     auto decoder = NativeDecoderManager::shareInstance().find(decoderId);
     if (!decoder) {
-        LogE("not found decoder, decoderId:{}",
-             decoderId);
+        LogE("not found decoder, decoderId:{}", decoderId);
         return;
     }
-    auto dataPtr = FromJVM::toData(
-        env,
-        byteBuffer
-    );
-    decoder->receiveDecodedData(
-        std::move(dataPtr),
-        pts,
-        (JNI_TRUE == isCompleted)
-    );
+    auto dataPtr = FromJVM::bytes(env, byteBuffer);
+    if (isCompleted) {
+        LogI("native decode completed");
+    } else {
+        LogIThrottle(2000, "native decode output pts:{}, size:{}", pts,
+                     dataPtr ? dataPtr->size() : 0);
+    }
+    decoder->receiveDecodedData(std::move(dataPtr), pts, (JNI_TRUE == isCompleted));
 }
 
-/// \brief Request a video frame from the hardware decoder
-uint64_t Native_HardwareDecoder_requestVideoFrame(
-    JNIEnv *env,
-    std::string_view decoderId,
-    uint64_t waitTime,
-    uint32_t width,
-    uint32_t height
-) {
-    auto decoderClass = JNICache::shareInstance().getClass(
-        env,
-        kMediaCodecDecoderClass
-    );
-    if (!decoderClass) {
-        LogE("not found video decoder class");
-        return 0;
+extern "C" JNIEXPORT void JNICALL
+Java_com_slark_sdk_MediaCodecDecoder_processCodecError(JNIEnv* env,
+                                                       jobject /* thiz */,
+                                                       jstring jDecoderId,
+                                                       jint errorCode) {
+    using namespace slark;
+    auto decoderId = FromJVM::str(env, jDecoderId);
+    auto decoder = NativeDecoderManager::shareInstance().find(decoderId);
+    if (!decoder) {
+        LogE("processCodecError: not found decoder:{}", decoderId);
+        return;
     }
-    auto jDecoderId = ToJVM::toString(
-        env,
-        decoderId
-    );
-    auto methodSignature = JNI::makeJNISignature(
-        JNI::Long,
-        JNI::String,
-        JNI::Long,
-        JNI::Int,
-        JNI::Int
-    );
-    auto methodId = JNICache::shareInstance().getStaticMethodId(
-        decoderClass,
-        "requestVideoFrame",
-        methodSignature
-    );
-    if (!methodId) {
-        LogE("not found requestVideoFrame method");
-        return 0;
+    LogE("codec error, decoderId:{} error={} originErrorCode={}", decoderId,
+         toString(Error::CodecError), errorCode);
+    decoder->onError(Error::CodecError, errorCode);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_slark_sdk_MediaCodecDecoder_onVideoSizeChanged(JNIEnv* env,
+                                                        jobject /* thiz */,
+                                                        jstring jDecoderId,
+                                                        jint width,
+                                                        jint height) {
+    using namespace slark;
+    auto decoderId = FromJVM::str(env, jDecoderId);
+    auto decoder = NativeDecoderManager::shareInstance().find(decoderId);
+    if (!decoder) {
+        LogE("onVideoSizeChanged: not found decoder:{}", decoderId);
+        return;
     }
-    auto packed = env->CallStaticLongMethod(
-        decoderClass.get(),
-        methodId.get(),
-        jDecoderId.detach(),
-        static_cast<jlong>(waitTime),
-        static_cast<jint>(width),
-        static_cast<jint>(height));
+    decoder->onVideoSizeChanged(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+}
+
+uint64_t Native_HardwareDecoder_requestVideoFrame(JNIEnv* env,
+                                                  std::string_view decoderId,
+                                                  uint64_t waitTime,
+                                                  uint32_t width,
+                                                  uint32_t height) {
+    auto packed = JNI::JNICall::callStatic<int64_t>(
+                      env, kMediaCodecDecoderClass, JavaMethod::RequestVideoFrame,
+                      std::string(decoderId), static_cast<int64_t>(waitTime),
+                      static_cast<int32_t>(width), static_cast<int32_t>(height))
+                      .value_or(0);
     return static_cast<uint64_t>(packed);
 }
 
 namespace slark {
 
-std::string
-NativeHardwareDecoder::createVideoDecoder(
+std::string NativeHardwareDecoder::createVideoDecoder(
     const std::shared_ptr<VideoDecoderConfig>& decoderConfig,
-    DecodeMode mode
-) {
+    DecodeMode mode) {
     if (!decoderConfig) {
         return {};
     }
@@ -397,44 +243,39 @@ NativeHardwareDecoder::createVideoDecoder(
         return {};
     }
     JNIEnvGuard envGuard(getJavaVM());
-    return Native_HardwareDecoder_createVideoDecoder(
-        envGuard.get(),
-        decoderConfig,
-        mode
-    );
+    return Native_HardwareDecoder_createVideoDecoder(envGuard.get(), decoderConfig, mode);
 }
 
-std::string
-NativeHardwareDecoder::createAudioDecoder(
-    const std::shared_ptr<AudioDecoderConfig>& decoderConfig
-) {
+std::string NativeHardwareDecoder::createAudioDecoder(
+    const std::shared_ptr<AudioDecoderConfig>& decoderConfig) {
     JNIEnvGuard envGuard(getJavaVM());
-    return Native_HardwareDecoder_createAudioDecoder(
-        envGuard.get(),
-        decoderConfig
-    );
+    return Native_HardwareDecoder_createAudioDecoder(envGuard.get(), decoderConfig);
 }
 
-DecoderErrorCode NativeHardwareDecoder::sendPacket(
-    std::string_view decoderId,
-    DataPtr& data,
-    int64_t pts,
-    NativeDecodeFlag flag,
-    bool isVideo
-) {
+Error NativeHardwareDecoder::sendPacket(std::string_view decoderId,
+                                        DataPtr& data,
+                                        int64_t pts,
+                                        NativeDecodeFlag flag,
+                                        PacketType type) {
     if (decoderId.empty()) {
         LogE("decoderId is empty");
-        return DecoderErrorCode::NotFoundDecoder;
+        return Error::CodecNotFound;
     }
     JNIEnvGuard envGuard(getJavaVM());
-    return Native_HardwareDecoder_sendPacket(
-        envGuard.get(),
-        decoderId,
-        data,
-        pts,
-        flag,
-        isVideo
-    );
+    return Native_HardwareDecoder_sendPacket(envGuard.get(), decoderId, data, pts, flag, type);
+}
+
+std::string NativeHardwareDecoder::decoderName(std::string_view decoderId) {
+    if (decoderId.empty()) {
+        return {};
+    }
+    JNIEnvGuard envGuard(getJavaVM());
+    JNIEnv* env = envGuard.get();
+    auto jName = JNI::JNICall::callStatic<jobject>(
+        env, kMediaCodecDecoderClass, JavaMethod::GetCodecName,
+        JNI::ReturnSig{JNI::Sig::String},
+        JNI::JObjectWithSig(ToJVM::str(env, decoderId), JNI::Sig::String));
+    return jName ? FromJVM::str(env, reinterpret_cast<jstring>(jName.get())) : std::string{};
 }
 
 void NativeHardwareDecoder::release(std::string_view decoderId) {
@@ -443,10 +284,7 @@ void NativeHardwareDecoder::release(std::string_view decoderId) {
         return;
     }
     JNIEnvGuard envGuard(getJavaVM());
-    Native_HardwareDecoder_releaseDecoder(
-        envGuard.get(),
-        decoderId
-    );
+    Native_HardwareDecoder_releaseDecoder(envGuard.get(), decoderId);
 }
 
 void NativeHardwareDecoder::flush(std::string_view decoderId) {
@@ -455,30 +293,21 @@ void NativeHardwareDecoder::flush(std::string_view decoderId) {
         return;
     }
     JNIEnvGuard envGuard(getJavaVM());
-    Native_HardwareDecoder_flush(
-        envGuard.get(),
-        decoderId
-    );
+    Native_HardwareDecoder_flush(envGuard.get(), decoderId);
 }
 
-uint64_t NativeHardwareDecoder::requestVideoFrame(
-    std::string_view decoderId,
-    uint64_t waitTime,
-    uint32_t width,
-    uint32_t height
-) {
+VideoFrameResult NativeHardwareDecoder::requestVideoFrame(std::string_view decoderId,
+                                                          uint64_t waitTime,
+                                                          uint32_t width,
+                                                          uint32_t height) {
     if (decoderId.empty()) {
         LogE("decoderId is empty");
-        return 0;
+        return {};
     }
     JNIEnvGuard envGuard(getJavaVM());
-    return Native_HardwareDecoder_requestVideoFrame(
-        envGuard.get(),
-        decoderId,
-        waitTime,
-        width,
-        height
-    );
+    auto packed = Native_HardwareDecoder_requestVideoFrame(envGuard.get(), decoderId, waitTime,
+                                                           width, height);
+    return VideoFrameResult::unpack(packed);
 }
 
-}
+}  // namespace slark

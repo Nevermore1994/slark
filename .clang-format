@@ -1,0 +1,125 @@
+---
+# clang-format 配置文件
+# 基于 C++ 开发规则定制
+
+# 基础语言设置（不限制 Language，由 clang-format 按扩展名自动识别 C++/ObjC）
+Standard: c++20
+# 缩进设置
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+NamespaceIndentation: None
+AccessModifierOffset: -3
+
+# 花括号风格 - 所有花括号不换行
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: false
+  AfterClass: false
+  AfterControlStatement: Never
+  AfterEnum: false
+  AfterFunction: false
+  AfterNamespace: false
+  AfterUnion: false
+  BeforeCatch: false
+  BeforeElse: false
+  IndentBraces: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: true
+
+# 指针和引用对齐 - 靠近类型
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+# Lambda 表达式格式化
+# Lambda 函数体缩进
+LambdaBodyIndentation: Signature
+# 允许在参数后换行
+AllowShortLambdasOnASingleLine: None
+
+# 函数调用参数
+BinPackArguments: true
+BinPackParameters: false
+AlignAfterOpenBracket: Align
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+
+# 操作符周围空格
+SpaceBeforeAssignmentOperators: true
+SpaceBeforeParens: ControlStatements
+SpaceInEmptyParentheses: false
+SpacesInAngles: false
+SpacesInContainerLiterals: false
+SpacesInCStyleCastParentheses: false
+SpacesInParentheses: false
+SpacesInSquareBrackets: false
+
+# 行长度
+ColumnLimit: 100
+# 强制长函数调用换行
+PenaltyBreakBeforeFirstCallParameter: 1
+# 增加返回值单独一行的惩罚，优先选择参数换行
+PenaltyReturnTypeOnItsOwnLine: 1000
+
+# 换行设置
+AlwaysBreakAfterReturnType: None
+AlwaysBreakTemplateDeclarations: Yes
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+BreakConstructorInitializers: BeforeColon
+BreakInheritanceList: BeforeColon
+
+# 空格和空行
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+# 在函数定义/声明块之间插入空行
+SeparateDefinitionBlocks: Always
+
+# 注释对齐
+AlignTrailingComments: true
+# 代码与注释之间至少 2 个空格 (CPPLINT whitespace/comments)
+SpacesBeforeTrailingComments: 2
+
+# 宏定义续行符对齐 - 靠左对齐
+AlignEscapedNewlines: Left
+
+# 包含头文件排序 (Google C++ Style)
+SortIncludes: true
+IncludeBlocks: Regroup
+# include 顺序: 关联头文件(自动0) → C系统头文件 → C++标准库 → 第三方库 → 项目头文件
+IncludeCategories:
+  # C 系统头文件 (如 <stdio.h>, <stdlib.h>, <sys/types.h>)
+  - Regex: '^<.*\.h>$'
+    Priority: 1
+  # C++ 标准库头文件: 纯标识符，不含/和. (如 <vector>, <string>, <memory>, <cstdio>)
+  - Regex: '^<[a-zA-Z_][a-zA-Z0-9_]*>$'
+    Priority: 2
+  # 第三方角括号库: 含/或.的非标准库 (如 <nlohmann/json.hpp>, <opencv2/core.hpp>)
+  - Regex: '^<[^>]*[/.]'
+    Priority: 3
+  # 第三方双引号测试框架头文件 (如 "gtest/gtest.h", "gmock/...")
+  - Regex: '^"(gtest|gmock|benchmark)/'
+    Priority: 4
+  # 其他角括号库头文件
+  - Regex: '^<'
+    Priority: 5
+  # 本项目内头文件
+  - Regex: '^"'
+    Priority: 6
+
+# 其他格式设置
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+InsertBraces: true
+AlwaysBreakBeforeMultilineStrings: false
+CompactNamespaces: false
+ConstructorInitializerAllOnOneLineOrOnePerLine: true
+Cpp11BracedListStyle: true
+FixNamespaceComments: true
+IndentCaseLabels: true
+IndentPPDirectives: None
+ReflowComments: true

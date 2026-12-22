@@ -1,9 +1,6 @@
 //
-//  SlarkPlayer.h
-//  slark
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
-//  Created by Nevermore
-//  
 //  SlarkPlayer - iOS media player framework
 //
 
@@ -11,42 +8,88 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CMTime.h>
-/**
- * Player state definitions
- */
+#import "SlarkFlowConfig.h"
 typedef NS_ENUM(NSUInteger, SlarkPlayerState) {
-    SlarkPlayerStateNotInited,      // Not initialized
-    SlarkPlayerStateInitializing,   // Initializing
-    SlarkPlayerStatePrepared,       // Ready for playback
-    SlarkPlayerStateBuffering,      // Loading content
-    SlarkPlayerStateReady,          // Ready to play
-    SlarkPlayerStatePlaying,        // Currently playing
-    SlarkPlayerStatePause,          // Paused
-    SlarkPlayerStateStop,           // Stopped
-    SlarkPlayerStateError,          // Error occurred
-    SlarkPlayerStateCompleted,      // Playback finished
-    SlarkPlayerStateUnknown         // Unknown state
+    SlarkPlayerStateNotInited,
+    SlarkPlayerStateInitializing,
+    SlarkPlayerStatePrepared,
+    SlarkPlayerStateBuffering,
+    SlarkPlayerStateReady,
+    SlarkPlayerStatePlaying,
+    SlarkPlayerStatePause,
+    SlarkPlayerStateStop,
+    SlarkPlayerStateError,
+    SlarkPlayerStateCompleted,
+    SlarkPlayerStateUnknown
 };
 
-/**
- * Player event types
- */
 typedef NS_ENUM(NSUInteger, SlarkPlayerEvent) {
-    SlarkPlayerEventFirstFrameRendered,  // First frame displayed
-    SlarkPlayerEventSeekDone,           // Seek completed
-    SlarkPlayerEventPlayEnd,            // Playback ended
-    SlarkPlayerEventUpdateCacheTime,    // Cache updated
-    SlarkPlayerEventOnError,            // Error occurred
+    SlarkPlayerEventFirstFrameRendered,
+    SlarkPlayerEventSeekDone,
+    SlarkPlayerEventPlayEnd,
+    SlarkPlayerEventUpdateCacheTime,
+    SlarkPlayerEventOnError,
 };
-
 
 typedef NS_ENUM(NSUInteger, SlarkPlayerErrorCode) {
-    SlarkPlayerErrorFileError = 1000,
-    SlarkPlayerErrorNetWorkError,
-    SlarkPlayerErrorNotSupportFormat = 2000,
-    SlarkPlayerErrorDemuxError,
-    SlarkPlayerErrorDecodeError,
-    SlarkPlayerErrorRenderError,
+    SlarkPlayerErrorCodeSuccess = 0,
+    SlarkPlayerErrorCodeOutOfMemory = 1,
+    SlarkPlayerErrorCodeOutOfRange = 2,
+    SlarkPlayerErrorCodeNullPointer = 3,
+    SlarkPlayerErrorCodeBufferOverflow = 4,
+    SlarkPlayerErrorCodeInvalidOperation = 5,
+    SlarkPlayerErrorCodeInvalidArgument = 6,
+    SlarkPlayerErrorCodeSizeTooLarge = 7,
+    SlarkPlayerErrorCodeEmptyData = 8,
+    SlarkPlayerErrorCodeNotFound = 9,
+    SlarkPlayerErrorCodeCancelled = 10,
+    SlarkPlayerErrorCodeIOError = 100,
+    SlarkPlayerErrorCodeEndOfFile = 101,
+    SlarkPlayerErrorCodePermissionDenied = 102,
+    SlarkPlayerErrorCodeFileNotFound = 103,
+    SlarkPlayerErrorCodeFileAlreadyExists = 104,
+    SlarkPlayerErrorCodeStreamNotReady = 110,
+    SlarkPlayerErrorCodeStreamInvalidData = 111,
+    SlarkPlayerErrorCodeCodecNotFound = 200,
+    SlarkPlayerErrorCodeCodecError = 201,
+    SlarkPlayerErrorCodeCodecInputError = 202,
+    SlarkPlayerErrorCodeCodecInputTooLarge = 203,
+    SlarkPlayerErrorCodeCodecNotStarted = 204,
+    SlarkPlayerErrorCodeCodecNotProcessed = 205,
+    SlarkPlayerErrorCodeCodecAgain = 206,
+    SlarkPlayerErrorCodeCodecUnsupportedFormat = 207,
+    SlarkPlayerErrorCodeCodecResourceExhausted = 208,
+    SlarkPlayerErrorCodeCodecConfigInvalid = 209,
+    SlarkPlayerErrorCodeNetworkError = 300,
+    SlarkPlayerErrorCodeConnectionFailed = 301,
+    SlarkPlayerErrorCodeConnectionTimeout = 302,
+    SlarkPlayerErrorCodeConnectionReset = 303,
+    SlarkPlayerErrorCodeConnectionRefused = 304,
+    SlarkPlayerErrorCodeDnsResolveFailed = 305,
+    SlarkPlayerErrorCodeSocketError = 306,
+    SlarkPlayerErrorCodeSocketClosed = 307,
+    SlarkPlayerErrorCodeWouldBlock = 308,
+    SlarkPlayerErrorCodeInvalidSocket = 309,
+    SlarkPlayerErrorCodeBrokenPipe = 310,
+    SlarkPlayerErrorCodeHttpError = 400,
+    SlarkPlayerErrorCodeHttpTimeout = 401,
+    SlarkPlayerErrorCodeHttpRedirectError = 402,
+    SlarkPlayerErrorCodeHttpRedirectTooMany = 403,
+    SlarkPlayerErrorCodeHttpResponseInvalid = 404,
+    SlarkPlayerErrorCodeHttpChunkedError = 405,
+    SlarkPlayerErrorCodeHttpSslError = 406,
+    SlarkPlayerErrorCodeHttpSslHandshakeFailed = 407,
+    SlarkPlayerErrorCodeMediaOpenFailed = 500,
+    SlarkPlayerErrorCodeMediaEndOfFile = 501,
+    SlarkPlayerErrorCodeMediaHeaderParsed = 502,
+    SlarkPlayerErrorCodeMediaInfoChanged = 503,
+    SlarkPlayerErrorCodeMediaFpsParsed = 504,
+    SlarkPlayerErrorCodeMediaInvalidData = 505,
+    SlarkPlayerErrorCodePipelineOpenFailed = 600,
+    SlarkPlayerErrorCodePipelineFormatNotSupported = 601,
+    SlarkPlayerErrorCodePipelineDemuxError = 602,
+    SlarkPlayerErrorCodePipelineDecodeError = 603,
+    SlarkPlayerErrorCodePipelineRenderError = 604
 };
 
 typedef NS_ENUM(NSUInteger, SlarkPlayerRotation) {
@@ -59,51 +102,63 @@ typedef NS_ENUM(NSUInteger, SlarkPlayerRotation) {
 /**
  * Observer protocol for player notifications
  */
+NS_ASSUME_NONNULL_BEGIN
+
 @protocol ISlarkPlayerObserver <NSObject>
-// Time update callback
-- (void)notifyTime:(NSString*) playerId time:(double) time;
-// State change callback
-- (void)notifyState:(NSString*) playerId state:(SlarkPlayerState) state;
-// Event callback
-- (void)notifyEvent:(NSString*) playerId event:(SlarkPlayerEvent) event value:(NSString*) value;
+- (void)notifyTime:(NSString*)playerId time:(double)time;
+- (void)notifyState:(NSString*)playerId state:(SlarkPlayerState)state;
+- (void)notifyEvent:(NSString*)playerId event:(SlarkPlayerEvent)event value:(NSString*)value;
 @end
 
-/**
- * Main media player class
- */
 @interface SlarkPlayer : NSObject
-@property(nonatomic, assign) BOOL isLoop;
-@property(nonatomic, assign) BOOL isMute;
+@property(nonatomic, assign, setter=setLoop:) BOOL isLoop;
+@property(nonatomic, assign, setter=setMute:) BOOL isMute;
 @property(nonatomic, assign) CGFloat volume;
 @property(nonatomic, assign) SlarkPlayerRotation rotation;
 @property(nonatomic, assign, readonly) SlarkPlayerState currentState;
 @property(nonatomic, assign, readonly) NSString* playerId;
 @property(nonatomic, assign, readonly) CMTime totalDuration;
 @property(nonatomic, assign, readonly) CMTime currentTime;
-@property (nonatomic, weak) id<ISlarkPlayerObserver> delegate;
+@property(nonatomic, assign, readonly) BOOL isSeekable;
+@property(nonatomic, weak, nullable) id<ISlarkPlayerObserver> delegate;
 
-// Initialize with file path
-- (instancetype)init:(NSString*) path;
++ (void)preResolve:(SlarkDnsFlowConfig* _Nonnull)config;
 
-// Initialize with file path and time range
-- (instancetype)initWithTimeRange:(NSString*) path range:(CMTimeRange)range;
+- (instancetype _Nonnull)init:(NSString* _Nonnull)path;
 
-// Prepare for playback
+- (instancetype _Nonnull)init:(NSString* _Nonnull)path
+                   flowConfig:(SlarkFlowConfig* _Nullable)flowConfig;
+
+- (instancetype _Nonnull)initWithTimeRange:(NSString* _Nonnull)path range:(CMTimeRange)range;
+
+- (instancetype _Nonnull)initWithTimeRange:(NSString* _Nonnull)path
+                                   range:(CMTimeRange)range
+                              flowConfig:(SlarkFlowConfig* _Nullable)flowConfig;
+
+// Perf session reporting is read at prepare(), so it must be set at construction.
+- (instancetype _Nonnull)initWithTimeRange:(NSString* _Nonnull)path
+                                   range:(CMTimeRange)range
+                              flowConfig:(SlarkFlowConfig* _Nullable)flowConfig
+                             perfEnabled:(BOOL)perfEnabled;
+
 - (void)prepare;
 
-// Start playback
 - (void)play;
 
-// Pause playback
 - (void)pause;
 
-// Stop playback
 - (void)stop;
 
-// Seek to time position
-- (void)seek:(double) seekToTime;
+- (void)seek:(double)seekToTime;
 
-// Seek with accuracy option
-- (void)seek:(double) seekToTime isAccurate:(BOOL)isAccurate;
+- (void)seek:(double)seekToTime isAccurate:(BOOL)isAccurate;
+
+// PotPlayer-style diagnostics text; refresh it periodically, not per frame.
+- (NSString*)debugSnapshot;
+
+// Samples process CPU/memory once and returns the retained history as CSV lines.
++ (NSString*)debugMetricsTick;
 
 @end
+
+NS_ASSUME_NONNULL_END

@@ -1,15 +1,11 @@
 //
-//  AppDelegate.h
-//  demo
-//
-//  Created by Nevermore on 2023/10/18.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #import <UIKit/UIKit.h>
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 
-@property (nonatomic, strong) UIWindow *window;
+@property (nonatomic, strong) UIWindow* window;
 
 @end
-

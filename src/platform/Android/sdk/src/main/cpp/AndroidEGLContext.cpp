@@ -1,10 +1,12 @@
 //
-// Created by Nevermore on 2025/2/22.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #include "AndroidEGLContext.h"
-#include "Log.hpp"
+
 #include <cassert>
+
+#include "Log.hpp"
 
 namespace slark {
 
@@ -14,7 +16,7 @@ AndroidEGLContext::~AndroidEGLContext() noexcept {
     destroy();
 }
 
-bool AndroidEGLContext::init(void *context) noexcept {
+bool AndroidEGLContext::init(void* context) noexcept {
     if (isInit_) {
         return true;
     }
@@ -30,29 +32,17 @@ bool AndroidEGLContext::init(void *context) noexcept {
     display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     assert(display_ != EGL_NO_DISPLAY);
 
-    if (!eglInitialize(
-        display_,
-        nullptr,
-        nullptr
-    )) {
+    if (!eglInitialize(display_, nullptr, nullptr)) {
         display_ = EGL_NO_DISPLAY;
         LogE("unable to initialize EGL");
         return false;
     }
 
-    auto config = getConfig(2);
-    int openGLESAttrib2[] = {
-        EGL_CONTEXT_CLIENT_VERSION, 2,
-        EGL_NONE
-    };
-    context_ = eglCreateContext(
-        display_,
-        config,
-        context,
-        openGLESAttrib2
-    );
+    auto config = getConfig(3);
+    int openGLESAttrib3[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    context_ = eglCreateContext(display_, config, context, openGLESAttrib3);
     if (eglGetError() == EGL_SUCCESS) {
-        LogI("create opengl es 2.0 success");
+        LogI("create opengl es 3.0 success");
         isInit_ = true;
         config_ = config;
         return true;
@@ -66,16 +56,10 @@ void AndroidEGLContext::release() noexcept {
 }
 
 void AndroidEGLContext::attachContext(EGLSurface surface) noexcept {
-    attachContext(
-        surface,
-        surface
-    );
+    attachContext(surface, surface);
 }
 
-void AndroidEGLContext::attachContext(
-    EGLSurface drawSurface,
-    EGLSurface readSurface
-) noexcept {
+void AndroidEGLContext::attachContext(EGLSurface drawSurface, EGLSurface readSurface) noexcept {
     if (!isInit_) {
         LogE("gl context is uninitialized");
         return;
@@ -83,12 +67,7 @@ void AndroidEGLContext::attachContext(
     if (display_ == EGL_NO_DISPLAY) {
         LogE("not set display");
     }
-    if (!eglMakeCurrent(
-        display_,
-        drawSurface,
-        readSurface,
-        context_
-    )) {
+    if (!eglMakeCurrent(display_, drawSurface, readSurface, context_)) {
         LogE("attach context error");
     }
 }
@@ -101,43 +80,32 @@ void AndroidEGLContext::detachContext() noexcept {
     if (display_ == EGL_NO_DISPLAY) {
         LogE("not set display");
     }
-    if (!eglMakeCurrent(
-        display_,
-        EGL_NO_SURFACE,
-        EGL_NO_SURFACE,
-        EGL_NO_CONTEXT)) {
+    if (!eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
         LogE("detach context error");
     }
 }
 
 void AndroidEGLContext::releaseSurface(EGLSurface eglSurface) noexcept {
-    eglDestroySurface(
-        display_,
-        eglSurface
-    );
+    if (eglSurface == nullptr || display_ == EGL_NO_DISPLAY) {
+        return;
+    }
+    glFinish();
+    eglDestroySurface(display_, eglSurface);
 }
 
-EGLSurface AndroidEGLContext::createWindowSurface(ANativeWindow *surface) noexcept {
+EGLSurface AndroidEGLContext::createWindowSurface(ANativeWindow* surface) noexcept {
     if (surface == nullptr) {
         LogE("ANativeWindow is NULL!");
         return nullptr;
     }
-    int surfaceAttributes[] = {
-        EGL_NONE
-    };
+    int surfaceAttributes[] = {EGL_NONE};
 
-    EGLSurface eglSurface = eglCreateWindowSurface(
-        display_,
-        config_,
-        surface,
-        surfaceAttributes
-    );
+    EGLSurface eglSurface = eglCreateWindowSurface(display_, config_, surface, surfaceAttributes);
     auto error = eglGetError();
     if (error == EGL_SUCCESS) {
         LogI("create window surface success");
     } else {
-        LogE("create window surface failed:{}",
-             error);
+        LogE("create window surface failed:{}", error);
         return nullptr;
     }
     if (eglSurface == nullptr) {
@@ -146,20 +114,10 @@ EGLSurface AndroidEGLContext::createWindowSurface(ANativeWindow *surface) noexce
     return eglSurface;
 }
 
-EGLSurface AndroidEGLContext::createOffscreenSurface(
-    uint32_t width,
-    uint32_t height
-) noexcept {
-    int surfaceAttributes[] = {
-        EGL_WIDTH, static_cast<int>(width),
-        EGL_HEIGHT, static_cast<int>(height),
-        EGL_NONE
-    };
-    EGLSurface eglSurface = eglCreatePbufferSurface(
-        display_,
-        config_,
-        surfaceAttributes
-    );
+EGLSurface AndroidEGLContext::createOffscreenSurface(uint32_t width, uint32_t height) noexcept {
+    int surfaceAttributes[] = {EGL_WIDTH, static_cast<int>(width), EGL_HEIGHT,
+                               static_cast<int>(height), EGL_NONE};
+    EGLSurface eglSurface = eglCreatePbufferSurface(display_, config_, surfaceAttributes);
     if (eglSurface == nullptr) {
         LogE("Surface was null");
         return nullptr;
@@ -168,48 +126,48 @@ EGLSurface AndroidEGLContext::createOffscreenSurface(
 }
 
 EGLConfig AndroidEGLContext::getConfig(int version) noexcept {
-    int renderableType = EGL_OPENGL_ES2_BIT;
+    int renderableType = (version >= 3) ? EGL_OPENGL_ES3_BIT : EGL_OPENGL_ES2_BIT;
     int attribList[] = {
-        EGL_RED_SIZE, 8,
-        EGL_GREEN_SIZE, 8,
-        EGL_BLUE_SIZE, 8,
-        EGL_ALPHA_SIZE, 8,
-        EGL_DEPTH_SIZE, 16,
-        EGL_STENCIL_SIZE, 8,
-        EGL_RENDERABLE_TYPE, renderableType,
+        EGL_RED_SIZE,
+        8,
+        EGL_GREEN_SIZE,
+        8,
+        EGL_BLUE_SIZE,
+        8,
+        EGL_ALPHA_SIZE,
+        8,
+        EGL_DEPTH_SIZE,
+        16,
+        EGL_STENCIL_SIZE,
+        8,
+        EGL_RENDERABLE_TYPE,
+        renderableType,
         EGL_NONE,
     };
     EGLConfig configs = nullptr;
-    int numConfigs;
-    if (!eglChooseConfig(
-        display_,
-        attribList,
-        &configs,
-        1,
-        &numConfigs
-    )) {
+    int numConfigs = 0;
+    if (!eglChooseConfig(display_, attribList, &configs, 1, &numConfigs)) {
+        LogE("eglChooseConfig failed, version:{}", version);
+        return nullptr;
+    }
+    if (numConfigs == 0) {
+        LogE("eglChooseConfig returned 0 configs, version:{}", version);
         return nullptr;
     }
     return configs;
 }
 
-void *AndroidEGLContext::nativeContext() noexcept {
+void* AndroidEGLContext::nativeContext() noexcept {
     return context_;
 }
 
 void AndroidEGLContext::destroy() noexcept {
     if (display_ != EGL_NO_DISPLAY) {
-        eglMakeCurrent(
-            display_,
-            EGL_NO_SURFACE,
-            EGL_NO_SURFACE,
-            EGL_NO_CONTEXT);
-        eglDestroyContext(
-            display_,
-            context_
-        );
+        eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        eglDestroyContext(display_, context_);
+        // Do not call eglTerminate: the display is a process-wide resource shared by
+        // multiple players and must not be terminated unilaterally
         eglReleaseThread();
-        eglTerminate(display_);
     }
 
     display_ = EGL_NO_DISPLAY;
@@ -227,4 +185,4 @@ IEGLContextRefPtr createMainGLContext() noexcept {
     return context;
 }
 
-} // slark
+}  // namespace slark

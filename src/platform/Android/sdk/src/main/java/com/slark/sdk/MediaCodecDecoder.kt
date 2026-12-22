@@ -1,321 +1,480 @@
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
 package com.slark.sdk
 
+import com.slark.api.SlarkPlayerErrorCode
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.opengl.EGL14
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import android.util.Size
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
-
-enum class DecodeMode(val value: Int) {
-    Texture(0),
-    ByteBuffer(1);
-
-    companion object {
-        fun fromInt(value: Int): DecodeMode {
-            return entries.firstOrNull { it.value == value } ?: Texture
-        }
-    }
-}
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MediaCodecDecoder(
     private val mediaInfo: String,
     private val format: MediaFormat,
-    private val decodeMode: DecodeMode
+    private val decodeMode: DecodeMode,
+    private val graphicsSurface: IGraphicsSurface? = null,
+    private val graphicsContext: IGraphicsContext? = null
 ) {
     var decoderId: String = hashCode().toString()
         private set
+    val codecName: String
+        get() = decoder?.name.orEmpty()
     private var decoder: MediaCodec? = null
-    private var isRunning: Boolean = false
-    private var surface: RenderSurface? = null
-    private var isCompleted: Boolean = false
+    private val isRunning = AtomicBoolean(false)
+    private val isCompleted = AtomicBoolean(false)
+    private var surface: IGraphicsSurface? = null
+
+    private val inputBufferQueue = LinkedBlockingQueue<Int>()
+    private val outputBufferQueue = LinkedBlockingQueue<Pair<Int, MediaCodec.BufferInfo>>()
+    private val discardPts = ConcurrentHashMap.newKeySet<Long>()
+    private val codecLock = Any()
+    @Volatile
+    private var codecGeneration = 0L
+    private val isReleased = AtomicBoolean(false)
+
+    private var callbackThread: HandlerThread? = null
+    private var callbackHandler: Handler? = null
 
     enum class Action {
         Flush,
     }
 
-    enum class ErrorCode(i: Int) {
-        Unknown(0),
-        Again(1),
-        Success(2),
-        NotProcessed(-1),
-        NotStart(-2),
-        InputDataError(-3),
-        InputDataTooLarge(-4),
-        NotFoundDecoder(-5),
-        ErrorDecoder(-6),
-    }
-
     init {
         decoder = MediaCodecDecoderPool.acquireDecoder(mediaInfo)
-        decoder?.let { decoder ->
-            decoder.reset()
-            if (format.isVideoFormat()) {
-                if (decodeMode == DecodeMode.Texture) {
-                    surface = RenderSurface()
-                    surface?.init()
-                    decoder.configure(format, surface?.surface(), null, 0)
-                } else {
-                    // Use flexible color format for YUV420
-                    format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-                    decoder.configure(format, null, null, 0)
-                }
-            } else {
-                decoder.configure(format, null, null, 0)
-            }
-            decoder.start()
-            isRunning = true
-        } ?: run {
+        val dec = decoder
+        if (dec != null) {
+            dec.reset()
+            configureDecoder(dec)
+            val thread = HandlerThread("MediaCodec-cb-$decoderId").apply { start() }
+            val handler = Handler(thread.looper)
+            callbackThread = thread
+            callbackHandler = handler
+            dec.setCallback(makeCodecCallback(), handler)
+            dec.start()
+            isRunning.set(true)
+        } else {
             SlarkLog.e(LOG_TAG, "create $mediaInfo decoder error")
-            isRunning = false
         }
     }
 
-    /// BUFFER_FLAG_CODEC_CONFIG: 2
-    /// BUFFER_FLAG_DECODE_ONLY: 32
-    /// BUFFER_FLAG_END_OF_STREAM: 4
-    /// BUFFER_FLAG_KEY_FRAME: 1
-    /// BUFFER_FLAG_PARTIAL_FRAME: 8
-    fun sendPacket(byteBuffer: ByteArray?, presentationTimeUs: Long, flag: Int): Int {
-        val mediaInfo =  if (format.isVideoFormat()) "video " else "audio "
-        var errorCode: ErrorCode = ErrorCode.Unknown
-        if (!isRunning) {
-            errorCode = ErrorCode.NotStart
-            return errorCode.ordinal
-        }
-        if (isCompleted) {
-            errorCode = ErrorCode.InputDataError
-            SlarkLog.e(LOG_TAG, "$mediaInfo coder is completed")
-            return errorCode.ordinal
-        }
-
-        execute {
-            val inputBufferIndex =
-                decoder?.dequeueInputBuffer(10_000) ?: return@execute //10 ms
-            if (inputBufferIndex == -1) {
-                SlarkLog.e(LOG_TAG,  mediaInfo + "no input buffer available")
-                errorCode = ErrorCode.NotProcessed
-                return@execute
-            }
-            val inputBuffer = decoder!!.getInputBuffer(inputBufferIndex)!!
-            inputBuffer.clear()
-            if (flag.hasFlag (MediaCodec.BUFFER_FLAG_END_OF_STREAM)) {
-                decoder?.queueInputBuffer(inputBufferIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+    private fun configureDecoder(dec: MediaCodec) {
+        if (format.isVideoFormat()) {
+            if (decodeMode == DecodeMode.Texture) {
+                surface = graphicsSurface
+                    ?: graphicsContext?.createSurface()
+                    ?: GLGraphicsSurface().also { it.init() }
+                dec.configure(format, surface?.surface, null, 0)
             } else {
-                if (byteBuffer == null || byteBuffer.isEmpty()) {
-                    errorCode = ErrorCode.InputDataError
-                    return@execute
+                format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+                dec.configure(format, null, null, 0)
+            }
+        } else {
+            dec.configure(format, null, null, 0)
+        }
+    }
+
+    private fun makeCodecCallback() = object : MediaCodec.Callback() {
+        override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+            val genAtEntry = codecGeneration
+            synchronized(codecLock) {
+                if (codecGeneration == genAtEntry) {
+                    inputBufferQueue.offer(index)
                 }
-                val size = byteBuffer.size
-                if (inputBuffer.capacity() < byteBuffer.size) {
-                    SlarkLog.e(LOG_TAG, mediaInfo + "input buffer too small: ${inputBuffer.capacity()} < ${byteBuffer.size}")
-                    errorCode = ErrorCode.InputDataTooLarge
-                    return@execute
-                }
-                inputBuffer.put(byteBuffer)
-                decoder?.queueInputBuffer(inputBufferIndex, 0, byteBuffer.size, presentationTimeUs, 0)
-                SlarkLog.i(LOG_TAG, mediaInfo + "queued input buffer: $inputBufferIndex, size: $size, time: $presentationTimeUs")
             }
         }
 
-        execute {
-            val info = MediaCodec.BufferInfo()
-            val outputBufferIndex =
-                decoder?.dequeueOutputBuffer(info, 10_000) ?: return@execute //10 ms
-            isCompleted = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-            @Suppress("DEPRECATION")
-            when (outputBufferIndex) {
-                MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    val info = decoder?.outputFormat.toString()
-                    SlarkLog.i(LOG_TAG, mediaInfo + "output format changed: $info")
-                    val newFormat = decoder?.outputFormat
-                    errorCode = ErrorCode.Again
-                    return@execute
-                }
-                MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                    SlarkLog.i(LOG_TAG, mediaInfo + "no output buffer available")
-                    errorCode = ErrorCode.Again
-                    return@execute
-                }
-                MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> {
-                    SlarkLog.i(LOG_TAG, mediaInfo + "output buffers changed")
-                    @Suppress("DEPRECATION")
-                    errorCode = ErrorCode.Again
-                    return@execute
-                }
-                else -> {
-                    if (format.isVideoFormat() && decodeMode == DecodeMode.Texture) {
-                        SlarkLog.i(LOG_TAG, "decoded video pts: ${info.presentationTimeUs}")
-                        decoder?.releaseOutputBuffer(outputBufferIndex, true)
-                        errorCode = ErrorCode.Success
-                    } else {
-                        val outputBuffer =
-                            decoder?.getOutputBuffer(outputBufferIndex) ?: return@execute
-                        outputBuffer.position(info.offset)
-                        outputBuffer.limit(info.size + info.offset)
-                        val decodeData = extractBytes(outputBuffer)
-                        outputBuffer.clear()
-                        if (isCompleted) {
-                            SlarkLog.i(LOG_TAG, "$mediaInfo decode completed")
-                        }
-                        processRawData(decoderId, decodeData, info.presentationTimeUs, isCompleted)
-                        decoder?.releaseOutputBuffer(outputBufferIndex, false)
-                        errorCode = ErrorCode.Success
+        override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                isCompleted.set(true)
+            }
+            if (format.isVideoFormat() && decodeMode == DecodeMode.Texture) {
+                val genAtEntry = codecGeneration
+                synchronized(codecLock) {
+                    if (codecGeneration == genAtEntry) {
+                        outputBufferQueue.offer(index to info)
+                        processRawData(decoderId, null, info.presentationTimeUs, isCompleted.get())
                     }
-                    return@execute
+                }
+            } else {
+                consumeOutputBuffer(codec, index, info)
+            }
+        }
+
+        override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+            SlarkLog.e(LOG_TAG, "codec error: ${e.message}")
+            isRunning.set(false)
+            // Wake requestVideoFrame that may be blocked on outputBufferQueue
+            outputBufferQueue.offer(-1 to MediaCodec.BufferInfo())
+            processCodecError(decoderId, e.errorCode)
+        }
+
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+            if (!format.isVideoFormat()) return
+            val newWidth = format.getIntegerOrNull(MediaFormat.KEY_WIDTH) ?: return
+            val newHeight = format.getIntegerOrNull(MediaFormat.KEY_HEIGHT) ?: return
+            onVideoSizeChanged(decoderId, newWidth, newHeight)
+        }
+    }
+
+    private fun consumeOutputBuffer(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+        val genAtEntry = codecGeneration
+        var bufferValid = false
+        try {
+            val outputBuffer = codec.getOutputBuffer(index)
+            bufferValid = true
+            if (outputBuffer != null && info.size > 0) {
+                outputBuffer.position(info.offset)
+                outputBuffer.limit(info.size + info.offset)
+                val decodeData = extractBytes(outputBuffer)
+                outputBuffer.clear()
+                processRawData(decoderId, decodeData, info.presentationTimeUs, isCompleted.get())
+            } else if (isCompleted.get()) {
+                // EOS with no data: still notify C++ so decoder knows it's done
+                processRawData(decoderId, null, 0L, true)
+            }
+        } catch (e: Exception) {
+            SlarkLog.e(LOG_TAG, "output buffer consume error: ${e.message}")
+        } finally {
+            if (bufferValid) {
+                synchronized(codecLock) {
+                    if (codecGeneration == genAtEntry) {
+                        try {
+                            codec.releaseOutputBuffer(index, false)
+                        } catch (e: Exception) {
+                            // Last-resort guard for the flush-vs-callback race: the buffer may
+                            // have just been invalidated before release
+                            SlarkLog.e(LOG_TAG, "releaseOutputBuffer error: ${e.message}")
+                        }
+                    }
                 }
             }
         }
-        return errorCode.ordinal
+    }
+
+    fun sendPacket(byteBuffer: ByteArray?, presentationTimeUs: Long, flag: Int): Int {
+        if (!isRunning.get()) {
+            return SlarkPlayerErrorCode.CodecNotStarted.value
+        }
+        if (isCompleted.get()) {
+            SlarkLog.e(LOG_TAG, "${if (format.isVideoFormat()) "video" else "audio"} decoder is completed")
+            return SlarkPlayerErrorCode.CodecInputError.value
+        }
+
+        val genAtEntry = codecGeneration
+        val inputIndex = inputBufferQueue.poll()
+            ?: return SlarkPlayerErrorCode.CodecNotProcessed.value
+
+        synchronized(codecLock) {
+            if (codecGeneration != genAtEntry || !isRunning.get()) {
+                return SlarkPlayerErrorCode.CodecNotProcessed.value
+            }
+            try {
+                val inputBuffer = decoder!!.getInputBuffer(inputIndex)!!
+                inputBuffer.clear()
+                if (flag.hasFlag(MediaCodec.BUFFER_FLAG_END_OF_STREAM)) {
+                    decoder!!.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                } else {
+                    if (byteBuffer == null || byteBuffer.isEmpty()) {
+                        inputBufferQueue.offer(inputIndex)
+                        return SlarkPlayerErrorCode.CodecInputError.value
+                    }
+                    if (inputBuffer.capacity() < byteBuffer.size) {
+                        SlarkLog.e(LOG_TAG, "input buffer too small: ${inputBuffer.capacity()} < ${byteBuffer.size}")
+                        inputBufferQueue.offer(inputIndex)
+                        return SlarkPlayerErrorCode.CodecInputTooLarge.value
+                    }
+                    inputBuffer.put(byteBuffer)
+                    val queueFlag = if (flag.hasFlag(MediaCodec.BUFFER_FLAG_CODEC_CONFIG)) {
+                        MediaCodec.BUFFER_FLAG_CODEC_CONFIG
+                    } else {
+                        0
+                    }
+                    val isDiscard = flag.hasFlag(FLAG_DISCARD)
+                    if (isDiscard) {
+                        discardPts.add(presentationTimeUs)
+                    }
+                    try {
+                        decoder!!.queueInputBuffer(inputIndex, 0, byteBuffer.size, presentationTimeUs, queueFlag)
+                    } catch (e: Exception) {
+                        if (isDiscard) {
+                            discardPts.remove(presentationTimeUs)
+                        }
+                        throw e
+                    }
+                }
+            } catch (e: Exception) {
+                SlarkLog.e(LOG_TAG, "queueInputBuffer exception: ${e.message}")
+                inputBufferQueue.offer(inputIndex)
+                return SlarkPlayerErrorCode.CodecNotProcessed.value
+            }
+        }
+        return SlarkPlayerErrorCode.Success.value
     }
 
     fun release() {
-        isRunning = false
-        flush()
-        decoder?.let { tDecoder ->
-            MediaCodecDecoderPool.releaseDecoder(mediaInfo, tDecoder)
+        var decoderToRelease: MediaCodec? = null
+        var threadToStop: HandlerThread? = null
+        synchronized(codecLock) {
+            if (!isReleased.compareAndSet(false, true)) {
+                return
+            }
+            isRunning.set(false)
+            codecGeneration++
+            discardPts.clear()
+            drainNonBlocking(inputBufferQueue)
+            drainNonBlocking(outputBufferQueue)
+            decoderToRelease = decoder
+            decoder = null
+            threadToStop = callbackThread
+            callbackThread = null
+            callbackHandler = null
         }
-        decoder = null
+
+        outputBufferQueue.offer(-1 to MediaCodec.BufferInfo())
+        threadToStop?.let { thread ->
+            thread.quitSafely()
+            if (Looper.myLooper() != thread.looper) {
+                thread.join()
+            }
+        }
+        decoderToRelease?.let { MediaCodecDecoderPool.releaseDecoder(mediaInfo, it) }
+        surface?.release()
+        surface = null
     }
 
     fun flush() {
-        decoder?.flush()
-        isCompleted = false
-        val mediaInfo =  if (format.isVideoFormat()) "video " else "audio "
-        SlarkLog.i(LOG_TAG, "$mediaInfo flush decoder")
-    }
-
-    fun isValid(): Boolean {
-        return decoder != null
-    }
-
-    private fun execute(action: () -> Unit) {
-        try {
-            action.invoke()
-        } catch (e: Exception) {
-            SlarkLog.e(LOG_TAG, "catch Exception:{}", e.message)
-            throw e
+        if (isReleased.get() || !isRunning.get()) {
+            return
+        }
+        val handler = callbackHandler
+        if (handler == null || Looper.myLooper() == handler.looper) {
+            flushLocked()
+            return
+        }
+        val latch = CountDownLatch(1)
+        if (!handler.post {
+                try {
+                    flushLocked()
+                } finally {
+                    latch.countDown()
+                }
+            }) {
+            SlarkLog.w(LOG_TAG, "flush skipped because callback thread is stopping")
+            return
+        }
+        if (!latch.await(500, TimeUnit.MILLISECONDS)) {
+            SlarkLog.e(LOG_TAG, "flush timeout waiting on callback thread")
         }
     }
+
+    private fun flushLocked() {
+        synchronized(codecLock) {
+            discardPts.clear()
+            if (isReleased.get() || !isRunning.get()) {
+                drainNonBlocking(inputBufferQueue)
+                drainNonBlocking(outputBufferQueue)
+                return
+            }
+            val dec = decoder ?: return
+            try {
+                dec.flush()
+                drainNonBlocking(inputBufferQueue)
+                drainNonBlocking(outputBufferQueue)
+                isCompleted.set(false)
+                dec.start()
+                codecGeneration++
+            } catch (e: Exception) {
+                isRunning.set(false)
+                codecGeneration++
+                drainNonBlocking(inputBufferQueue)
+                drainNonBlocking(outputBufferQueue)
+                SlarkLog.w(LOG_TAG, "flush skipped for invalid codec state: ${e.message}")
+            }
+        }
+    }
+
+    private fun <T> drainNonBlocking(queue: LinkedBlockingQueue<T>) {
+        val MAX_COUNT = 4096
+        var count = 0
+        while (queue.poll() != null && count < MAX_COUNT) {
+            count++
+        }
+    }
+
+    fun isValid(): Boolean = decoder != null
 
     fun requestVideoFrame(waitTime: Long, width: Int, height: Int): Long {
         clearGLStatus()
         val context = EGL14.eglGetCurrentContext()
         if (context == EGL14.EGL_NO_CONTEXT) {
             SlarkLog.e(LOG_TAG, "EGL context is not valid")
-            return 0L
+            return packFrameResult(false, isCompleted.get(), 0L)
         }
-        surface?.let {
-            val res = it.awaitFrame(waitTime)
-            if (res.first) {
-                it.drawFrame(format, Size(width, height))
-                // set high bit to indicate frame available
-                val flag = (1L shl 63) or ((if (isCompleted) 1L else 0L) shl 62)
-                return flag or (res.second and 0x3FFFFFFFFFFFFFFF)
+        val output = pollOutput(waitTime)
+            ?: return packFrameResult(false, isCompleted.get(), 0L)
+        val (outputIndex, info) = output
+        // Sentinel injected by onError, indicating the decoder failed
+        if (outputIndex < 0) {
+            return packFrameResult(false, isCompleted.get(), 0L)
+        }
+        val genAtEntry = codecGeneration
+        var surfaceRef: IGraphicsSurface? = null
+        synchronized(codecLock) {
+            if (codecGeneration != genAtEntry) {
+                return packFrameResult(false, isCompleted.get(), 0L)
             }
+            val ref = surface
+            try {
+                if (ref == null) {
+                    decoder?.releaseOutputBuffer(outputIndex, false)
+                    return packFrameResult(false, isCompleted.get(), 0L)
+                }
+                decoder?.releaseOutputBuffer(outputIndex, true)
+            } catch (e: Exception) {
+                SlarkLog.e(LOG_TAG, "releaseOutputBuffer(render) error: ${e.message}")
+                return packFrameResult(false, isCompleted.get(), 0L)
+            }
+            surfaceRef = ref
         }
-        return (0L shl 63) or ((if (isCompleted) 1L else 0L) shl 62)
+        // A short timeout reports "no frame" and the caller stops draining, stranding queued outputs
+        val (frameReady, _) = surfaceRef!!.awaitFrame(FRAME_TIMEOUT_MS)
+        if (frameReady) {
+            surfaceRef!!.drawFrame(format, Size(width, height))
+            return packFrameResult(true, isCompleted.get(), info.presentationTimeUs)
+        }
+        return packFrameResult(false, isCompleted.get(), 0L)
     }
 
-    private external fun processRawData(decoderId: String, byteBuffer: ByteArray, presentationTimeUs: Long, isCompleted: Boolean)
+    private fun pollOutput(waitTime: Long): Pair<Int, MediaCodec.BufferInfo>? {
+        while (true) {
+            val output = outputBufferQueue.poll(waitTime, TimeUnit.MILLISECONDS) ?: return null
+            val (index, info) = output
+            val isEos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+            if (index < 0 || isEos || !discardPts.remove(info.presentationTimeUs)) {
+                return output
+            }
+            synchronized(codecLock) {
+                try {
+                    decoder?.releaseOutputBuffer(index, false)
+                } catch (e: Exception) {
+                    SlarkLog.e(LOG_TAG, "releaseOutputBuffer(discard) error: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun packFrameResult(isAvailable: Boolean, completed: Boolean, pts: Long): Long {
+        val availBit = if (isAvailable) 1L shl 63 else 0L
+        val completeBit = if (completed) 1L shl 62 else 0L
+        return availBit or completeBit or (pts and 0x3FFFFFFFFFFFFFFF)
+    }
+
+    private external fun processRawData(decoderId: String, byteBuffer: ByteArray?, presentationTimeUs: Long, isCompleted: Boolean)
+    private external fun processCodecError(decoderId: String, errorCode: Int)
+    private external fun onVideoSizeChanged(decoderId: String, width: Int, height: Int)
 
     companion object {
         const val LOG_TAG = "MediaCodec"
+        private const val FRAME_TIMEOUT_MS = 100L
+        private const val FLAG_DISCARD = 8
         private val decoders = ConcurrentHashMap<String, MediaCodecDecoder>()
 
-        fun createVideoFormat(mediaInfo: String, videoInfos: IntArray): MediaFormat {
-            if (videoInfos.size < 4) {
-                throw IllegalArgumentException("Invalid video info format")
-            }
-            return MediaFormat.createVideoFormat(mediaInfo, videoInfos[0].toInt(), videoInfos[1].toInt()).apply {
-                setInteger(MediaFormat.KEY_PROFILE,  videoInfos[2].toInt())
-                setInteger(MediaFormat.KEY_LEVEL,  videoInfos[3].toInt())
-            }
-        }
-
         @JvmStatic
-        fun createVideoDecoder(mediaInfo: String, videoInfos: IntArray): String {
-            val format = createVideoFormat(mediaInfo, videoInfos)
-            val extractorMaxSize = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, -1)
-            if (extractorMaxSize > 0) {
-                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, extractorMaxSize)
-            } else {
-                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1048576 * 2) //2MB
+        fun createVideoDecoder(mediaInfo: String, config: VideoDecoderConfig, csdBytes: ByteArray? = null): String {
+            val format = MediaFormat.createVideoFormat(mediaInfo, config.width, config.height).apply {
+                setInteger(MediaFormat.KEY_PROFILE, config.profile)
+                setInteger(MediaFormat.KEY_LEVEL, config.level)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1048576 * 10)
+                if (csdBytes != null) {
+                    setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csdBytes))
+                }
             }
-            val decoder = MediaCodecDecoder(mediaInfo, format, DecodeMode.fromInt(if (videoInfos.size >=5) videoInfos[4] else 0 ))
-            val decoderId = decoder.decoderId
-            decoders[decoderId] = decoder
-            return decoderId
-        }
-
-        @JvmStatic
-        fun createAudioDecoder(mediaInfo: String,
-                               audioInfos: IntArray): String {
-            if (audioInfos.size < 6) {
-                SlarkLog.e(LOG_TAG, "input param error!");
+            val decoder = MediaCodecDecoder(mediaInfo, format, config.decodeMode)
+            if (!decoder.isValid()) {
+                SlarkLog.e(LOG_TAG, "createVideoDecoder failed for $mediaInfo")
                 return ""
             }
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, audioInfos[0], audioInfos[1])
-            val channelCount = audioInfos[1]
-            val audioProfile = audioInfos[2]
-            format.setInteger(MediaFormat.KEY_AAC_PROFILE, audioProfile)
-            val extractorMaxSize = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, -1)
-            if (extractorMaxSize > 0) {
-                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, extractorMaxSize)
-            } else {
-                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4096)
-            }
+            val id = decoder.decoderId
+            decoders[id] = decoder
+            return id
+        }
 
-            val samplingFreqIndex = audioInfos[3]
-            val extAudioType = audioInfos[4]
-            val extSamplingFreqIndex = audioInfos[5]
-            val config = ByteArray(4)
-            if (audioProfile != MediaCodecInfo.CodecProfileLevel.AACObjectHE &&
-                audioProfile != MediaCodecInfo.CodecProfileLevel.AACObjectHE_PS) {
-                config[0] = ((audioProfile shl 3) or (samplingFreqIndex shr 1)).toByte()
-                config[1] = (((samplingFreqIndex and 0x01) shl 7) or (channelCount shl 3)).toByte()
-            } else {
-                config[0] = ((audioProfile shl 3) or (samplingFreqIndex shr 1)).toByte()
-                config[1] = (((samplingFreqIndex and 0x01) shl 7) or (channelCount shl 3) or (extSamplingFreqIndex shr 1)).toByte()
-                config[2] = (((extSamplingFreqIndex and 0x01) shl 7) or (extAudioType shl 2)).toByte()
+        @JvmStatic
+        fun createAudioDecoder(mediaInfo: String, config: AudioDecoderConfig): String {
+            if (config.sampleRate <= 0 || config.channels <= 0) {
+                SlarkLog.e(LOG_TAG, "invalid audio config: rate=${config.sampleRate} channels=${config.channels}")
+                return ""
             }
-            val csd0 = ByteBuffer.wrap(config)
-            format.setByteBuffer("csd-0", csd0)
+            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, config.sampleRate, config.channels).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, config.profile)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4096)
+            }
+            val csdBytes = buildAacCsd(config)
+            format.setByteBuffer("csd-0", ByteBuffer.wrap(csdBytes))
 
             val decoder = MediaCodecDecoder(MediaFormat.MIMETYPE_AUDIO_AAC, format, DecodeMode.ByteBuffer)
-            val decoderId = decoder.decoderId
-            decoders[decoderId] = decoder
-            SlarkLog.i(LOG_TAG, "create audio: $decoderId")
-            return decoderId
+            if (!decoder.isValid()) {
+                SlarkLog.e(LOG_TAG, "createAudioDecoder failed")
+                return ""
+            }
+            val id = decoder.decoderId
+            decoders[id] = decoder
+            return id
+        }
+
+        private fun buildAacCsd(config: AudioDecoderConfig): ByteArray {
+            val isHE = config.profile == MediaCodecInfo.CodecProfileLevel.AACObjectHE ||
+                config.profile == MediaCodecInfo.CodecProfileLevel.AACObjectHE_PS
+            val bytes = ByteArray(if (isHE) 4 else 2)
+            if (!isHE) {
+                bytes[0] = ((config.profile shl 3) or (config.samplingFreqIndex shr 1)).toByte()
+                bytes[1] = (((config.samplingFreqIndex and 0x01) shl 7) or (config.channels shl 3)).toByte()
+            } else {
+                bytes[0] = ((config.profile shl 3) or (config.samplingFreqIndex shr 1)).toByte()
+                bytes[1] = (((config.samplingFreqIndex and 0x01) shl 7) or (config.channels shl 3) or (config.samplingFreqIndexExt shr 1)).toByte()
+                bytes[2] = (((config.samplingFreqIndexExt and 0x01) shl 7) or (config.audioObjectTypeExt shl 2)).toByte()
+            }
+            return bytes
         }
 
         @JvmStatic
         fun sendPacket(decoderId: String, byteBuffer: ByteArray?, presentationTimeUs: Long, flag: Int): Int {
-            if (!decoders.containsKey(decoderId)) {
-                SlarkLog.e(LOG_TAG, "not found decoder")
-                return ErrorCode.NotFoundDecoder.ordinal
+            val decoder = decoders[decoderId] ?: run {
+                SlarkLog.e(LOG_TAG, "not found decoder: $decoderId")
+                return SlarkPlayerErrorCode.CodecNotFound.value
             }
-            return decoders[decoderId]?.sendPacket(byteBuffer, presentationTimeUs, flag) ?: ErrorCode.NotFoundDecoder.ordinal
+            return decoder.sendPacket(byteBuffer, presentationTimeUs, flag)
         }
 
         @JvmStatic
         fun requestVideoFrame(decoderId: String, waitTime: Long, width: Int, height: Int): Long {
-            if (!decoders.containsKey(decoderId)) {
-                SlarkLog.e(LOG_TAG, "not found decoder")
+            val decoder = decoders[decoderId] ?: run {
+                SlarkLog.e(LOG_TAG, "not found decoder: $decoderId")
                 return 0L
             }
-            return decoders[decoderId]?.requestVideoFrame(waitTime, width, height) ?: 0L
+            return decoder.requestVideoFrame(waitTime, width, height)
         }
 
         @JvmStatic
+        fun getCodecName(decoderId: String): String {
+            return decoders[decoderId]?.codecName.orEmpty()
+        }
+
+        @JvmStatic @Synchronized
         fun releaseDecoder(decoderId: String) {
-            if (!decoders.contains(decoderId)) {
-                return
-            }
-            decoders[decoderId]?.release()
-            decoders.remove(decoderId)
-            SlarkLog.i(LOG_TAG, "release: $decoderId")
+            decoders.remove(decoderId)?.release()
         }
 
         @JvmStatic @Synchronized
@@ -325,5 +484,4 @@ class MediaCodecDecoder(
             }
         }
     }
-
 }

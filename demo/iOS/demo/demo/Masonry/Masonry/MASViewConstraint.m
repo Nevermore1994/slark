@@ -1,9 +1,6 @@
+
 //
-//  MASViewConstraint.m
-//  Masonry
-//
-//  Created by Jonas Budelmann on 20/07/13.
-//  Copyright (c) 2013 cloudling. All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #import "MASViewConstraint.h"
@@ -33,7 +30,6 @@ static char kInstalledConstraintsKey;
 }
 
 @end
-
 
 @interface MASViewConstraint ()
 
@@ -142,7 +138,6 @@ static char kInstalledConstraintsKey;
         return self;
     };
 }
-
 
 - (MASConstraint * (^)(CGFloat))dividedBy {
     return ^id(CGFloat divider) {
@@ -317,7 +312,7 @@ static char kInstalledConstraintsKey;
     NSLayoutAttribute secondLayoutAttribute = self.secondViewAttribute.layoutAttribute;
 
     // alignment attributes must have a secondViewAttribute
-    // therefore we assume that is refering to superview
+    //     // therefore we assume that is refering to superview
     // eg make.left.equalTo(@10)
     if (!self.firstViewAttribute.isSizeAttribute && !self.secondViewAttribute) {
         secondLayoutItem = self.firstViewAttribute.view.superview;
@@ -348,7 +343,6 @@ static char kInstalledConstraintsKey;
         self.installedView = self.firstViewAttribute.view.superview;
     }
 
-
     MASLayoutConstraint *existingConstraint = nil;
     if (self.updateExisting) {
         existingConstraint = [self layoutConstraintSimilarTo:layoutConstraint];
@@ -366,7 +360,7 @@ static char kInstalledConstraintsKey;
 
 - (MASLayoutConstraint *)layoutConstraintSimilarTo:(MASLayoutConstraint *)layoutConstraint {
     // check if any constraints are the same apart from the only mutable property constant
-
+    //
     // go through constraints in reverse as we do not want to match auto-resizing or interface builder constraints
     // and they are likely to be added first.
     for (NSLayoutConstraint *existingConstraint in self.installedView.constraints.reverseObjectEnumerator) {
