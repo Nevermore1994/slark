@@ -152,7 +152,7 @@ jobs:
   # ============================================================================
   android-build:
     name: Android Build
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     
     strategy:
@@ -216,7 +216,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake"
 
       - name: Build for Android
-        run: cmake --build build-android-${{ matrix.abi }} --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
+        run: cmake --build build-android-${{ matrix.abi }} --config ${{ env.BUILD_TYPE }} -j $(nproc 2>/dev/null || sysctl -n hw.ncpu)
 
       - name: Upload Android build artifacts
         uses: actions/upload-artifact@v4
