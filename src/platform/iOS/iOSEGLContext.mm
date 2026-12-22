@@ -1,36 +1,31 @@
+
 //
-//  iOSEGLContext.cpp
-//  slark
-//
-//  Created by Nevermore on 2024/10/30.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
+#include "iOSEGLContext.h"
 
+#import <AVFoundation/AVFoundation.h>
+#import <Foundation/Foundation.h>
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES2/gl.h>
 #import <OpenGLES/ES2/glext.h>
-#import <AVFoundation/AVFoundation.h>
-#import <Foundation/Foundation.h>
-#include "iOSEGLContext.h"
 
 @interface EGLContext : NSObject
 
 @end
 
-@implementation EGLContext
-{
+@implementation EGLContext {
     EAGLContext* _glContext;
 }
 
-- (BOOL)initWithContext:(EAGLContext*) context {
+- (BOOL)initWithContext:(EAGLContext*)context {
     _glContext = nil;
     if (context) {
         _glContext = [[EAGLContext alloc] initWithAPI:context.API sharegroup:context.sharegroup];
     } else {
-        if (!context) {
-            _glContext = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
-        }
-        if (!context) {
+        _glContext = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
+        if (!_glContext) {
             _glContext = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
         }
     }
@@ -46,7 +41,7 @@
     _glContext = nil;
 }
 
-- (EAGLContext*)setCurrentContext:(EAGLContext*) context {
+- (EAGLContext*)setCurrentContext:(EAGLContext*)context {
     EAGLContext* preContext = [EAGLContext currentContext];
     if (preContext != context) {
         [EAGLContext setCurrentContext:context];
@@ -62,13 +57,14 @@
 - (EAGLContext*)context {
     return _glContext;
 }
+
 @end
 
 namespace slark {
 
 iOSEGLContext::iOSEGLContext() {
     @autoreleasepool {
-        context_ = (void*)(CFBridgingRetain([EGLContext new]));
+        context_ = const_cast<void*>(CFBridgingRetain([EGLContext new]));
     }
 }
 
@@ -85,7 +81,7 @@ bool iOSEGLContext::init(void* context) {
         if (inited_) {
             return true;
         }
-        inited_ = [(__bridge EGLContext*)context_ initWithContext:(__bridge EAGLContext*) context];
+        inited_ = [(__bridge EGLContext*)context_ initWithContext:(__bridge EAGLContext*)context];
         if (!inited_) {
             release();
         }
@@ -121,4 +117,4 @@ IEGLContextRefPtr createGLContext() noexcept {
     return std::make_shared<iOSEGLContext>();
 }
 
-}
+}  // namespace slark

@@ -1,3 +1,8 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
 package com.slark.demo.ui.theme
 
 import android.app.Activity
@@ -34,7 +39,7 @@ private val LightColorScheme = lightColorScheme(
 )
 
 @Composable
-fun DemoTheme(
+fun SlarkDemoTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,

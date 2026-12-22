@@ -1,10 +1,6 @@
 //
-//  iOSEGLContext.hpp
-//  slark
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
-//  Created by Nevermore on 2024/10/30.
-//
-
 #ifndef iOSEGLContext_hpp
 #define iOSEGLContext_hpp
 
@@ -13,26 +9,26 @@
 namespace slark {
 
 class iOSEGLContext : public IEGLContext {
-public:
+ public:
     iOSEGLContext();
-    
+
     ~iOSEGLContext() override;
-    
+
     virtual bool init(void* context = nullptr) override;
-    
+
     virtual void release() override;
-    
+
     virtual void attachContext() override;
-    
+
     virtual void detachContext() override;
-    
+
     virtual void* nativeContext() override;
-private:
+
+ private:
     bool inited_ = false;
     void* context_ = nullptr;
 };
 
-}
-
+}  // namespace slark
 
 #endif /* iOSEGLContext_hpp */

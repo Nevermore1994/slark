@@ -1,3 +1,8 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
 package com.slark.demo
 
 import org.junit.Test
@@ -7,7 +12,7 @@ import org.junit.Assert.*
 /**
  * Example local unit test, which will execute on the development machine (host).
  *
- * See [testing documentation](http://d.android.com/tools/testing).
+ * See [testing documentation](http:d.android.com/tools/testing).
  */
 class ExampleUnitTest {
     @Test

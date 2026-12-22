@@ -1,10 +1,9 @@
 //
-// Created by Nevermore on 2023/6/21.
-// slark main
-// Copyright (c) 2023 Nevermore All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #include <gtest/gtest.h>
+
 #include "Time.hpp"
 
 using namespace slark;
@@ -83,6 +82,3 @@ TEST(CTimeRange, less) {
         ASSERT_EQ(timeRange1 < timeRange2, true);
     }
 }
-
-
-

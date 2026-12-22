@@ -31,13 +31,13 @@ The main media player class that provides complete audio and video playback cont
 - **Type**: `id<ISlarkPlayerObserver>`
 
 ```objc
-@property(nonatomic, assign) BOOL isLoop;
+@property(nonatomic, assign, setter=setLoop:) BOOL isLoop;
 ```
 - **Description**: Loop playback mode
 - **Type**: `BOOL`
 
 ```objc
-@property(nonatomic, assign) BOOL isMute;
+@property(nonatomic, assign, setter=setMute:) BOOL isMute;
 ```
 - **Description**: Mute state
 - **Type**: `BOOL`
@@ -83,6 +83,18 @@ The main media player class that provides complete audio and video playback cont
 - **Type**: `CMTime`
 - **Access**: Read-only
 
+```objc
+- (NSString*)debugSnapshot;
+```
+- **Description**: PotPlayer-style diagnostics text grouped into `[Source]`, `[Video]`, `[Audio]`, `[Playback]`, `[Sync]`, `[Buffer]`, `[Queue]`, `[Render]`, `[Network]`, `[System]`. Each line is `label: value unit`. Values unavailable on the current platform show `n/a`. The render backend is appended by the demo layer.
+- **Return**: Multi-line text; poll at ~1s, not per frame.
+
+```objc
++ (NSString*)debugMetricsTick;
+```
+- **Description**: Class-level process metrics entry, independent of any player instance. Samples CPU and process memory once, then returns the retained history (up to 120 points at 1s, about 2 minutes) as CSV lines `timestampUs,cpuPercent,rssKB,vmSizeKB`, oldest first. `debugSnapshot` reads the same sampler for its `[System]` group so both share one CPU baseline. CPU is process CPU time over wall time (per-core scale, may exceed 100% on multicore); the first tick only primes the baseline and returns an empty history.
+- **Return**: CSV text. Drive it from a ~1s timer; the debug window keeps sampling while the player is released, so memory and CPU curves stay continuous across page changes.
+
 #### Initialization Methods
 
 ```objc
@@ -101,6 +113,21 @@ The main media player class that provides complete audio and video playback cont
   - `path`: Media file path
   - `range`: Playback time range
 - **Return Value**: SlarkPlayer instance
+
+```objc
+- (instancetype)initWithTimeRange:(NSString*) path
+                           range:(CMTimeRange)range
+                      flowConfig:(SlarkFlowConfig*)flowConfig
+                     perfEnabled:(BOOL)perfEnabled;
+```
+- **Description**: Initialize player with full configuration. `flowConfig` may be `nil`.
+- **Parameters**:
+  - `path`: Media file path (local path or network URL)
+  - `range`: Playback time range
+  - `flowConfig`: Optional buffer / DNS / notification tuning. `notify.progressStepSec` (default 0.1) is the media-position step between progress callbacks; `notify.cacheIntervalSec` (default 0.5) is the wall-clock interval between cache updates.
+  - `perfEnabled`: Enable per-session performance reporting. Construction-time only (the session starts inside `prepare`), defaults to `NO` on the other initializers. When enabled, each playback session emits a `[Perf] session ...` summary including the HTTP network aggregate; `IPerfReporter` subscribers receive the full `SessionReport` with `networkStats`.
+
+The existing `init:`, `init:flowConfig:`, and `initWithTimeRange:range:` initializers keep their behavior with performance reporting off.
 
 #### Playback Control Methods
 
@@ -494,7 +521,7 @@ When errors occur during playback, they are notified through the following ways:
 
 1. Player state changes to `SlarkPlayerStateError`
 2. Triggers `SlarkPlayerEventOnError` event
-3. Error information is passed through the observer protocol's `notifyEvent` method
+3. Error information is passed through the observer protocol's `notifyEvent` method. The value is `slarkError|originErrorCode|host`: the SDK error code, the underlying sub-code (HTTP status, errno or decoder code, `0` when none) and the URI host. `[value integerValue]` still yields the SDK error code.
 
 ```objc
 - (void)notifyEvent:(NSString*)playerId event:(SlarkPlayerEvent)event value:(NSString*)value {

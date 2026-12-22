@@ -1,3 +1,8 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
 package com.slark.demo.ui.component
 
 import android.annotation.SuppressLint
@@ -20,7 +25,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.util.lerp
 
-
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 fun CustomSlider(
@@ -31,9 +35,10 @@ fun CustomSlider(
     bufferedValue: Float = value,
     trackHeight: Dp = 4.dp,
     thumbRadius: Dp = 5.dp,
-    trackColor: Color = Color.LightGray,
+    trackColor: Color = Color(0x55FFFFFF),
     bufferedColor: Color = Color.Unspecified,
     activeColor: Color = Color(0xFFA9A9A9),
+    enabled: Boolean = true,
 ) {
     val thumbRadiusPx = with(LocalDensity.current) { thumbRadius.toPx() }
     val trackHeightPx = with(LocalDensity.current) { trackHeight.toPx() }
@@ -42,7 +47,10 @@ fun CustomSlider(
     BoxWithConstraints(
         modifier = modifier
             .height(thumbRadius * 2)
-            .pointerInput(Unit) {
+            .pointerInput(enabled) {
+                if (!enabled) {
+                    return@pointerInput
+                }
                 detectTapGestures { offset ->
                     val width = size.width - thumbRadiusPx * 2
                     val fraction = ((offset.x - thumbRadiusPx) / width).coerceIn(0f, 1f)
@@ -50,7 +58,10 @@ fun CustomSlider(
                     onValueChange(newValue, true)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(enabled) {
+                if (!enabled) {
+                    return@pointerInput
+                }
                 detectDragGestures(
                     onDragStart = { offset ->
                         println("Drag started at $offset")

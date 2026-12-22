@@ -1,5 +1,12 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
+
 package com.slark.sdk
 
+import com.slark.api.SlarkFlowConfig
 import com.slark.api.SlarkPlayerEvent
 import com.slark.api.SlarkPlayerState
 import java.util.concurrent.ConcurrentHashMap
@@ -45,7 +52,32 @@ class SlarkPlayerManager {
             players[playerId]?.requestRender(textureId, width, height)
         }
 
-        external fun createPlayer(path: String, start: Double, duration: Double): String
+    @JvmStatic
+    fun reconcileRendering(playerId: String) {
+        players[playerId]?.reconcileRendering()
+    }
+
+        @JvmStatic
+        fun setVideoRotation(playerId: String, rotationDegrees: Int) {
+            players[playerId]?.setVideoRotation(rotationDegrees)
+        }
+
+        external fun createPlayer(
+            path: String,
+            start: Double,
+            duration: Double,
+            perfEnabled: Boolean
+        ): String
+
+        external fun createPlayerWithFlowConfig(
+            path: String,
+            start: Double,
+            duration: Double,
+            flowConfig: SlarkFlowConfig,
+            perfEnabled: Boolean
+        ): String
+
+        external fun preResolve(dns: SlarkFlowConfig.Dns)
 
         external fun doAction(playerId: String, action: Int)
 
@@ -57,11 +89,23 @@ class SlarkPlayerManager {
 
         external fun seek(playerId: String, time: Double, isAccurate: Boolean)
 
-        external fun totalDuration(playerId: String):Double
+        external fun totalDuration(playerId: String): Double
 
         external fun currentPlayedTime(playerId: String): Double
 
         external fun state(playerId: String): SlarkPlayerState
+
+        external fun vsyncDesired(playerId: String): Boolean
+
+        external fun setRenderSuspended(playerId: String, suspended: Boolean)
+
+        external fun hasVideo(playerId: String): Boolean
+
+        external fun isSeekable(playerId: String): Boolean
+
+        external fun debugSnapshot(playerId: String): String
+
+        external fun debugMetricsTick(): String
 
     }
 }

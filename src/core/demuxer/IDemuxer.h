@@ -1,33 +1,31 @@
 //
-//  demuxer.hpp
-//  slark
-//
-//  Created by Nevermore on 2022/4/26.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
-#include <tuple>
 #include <memory>
-#include "NonCopyable.h"
+#include <optional>
+#include <tuple>
+
 #include "AVFrame.hpp"
-#include "VideoInfo.h"
 #include "AudioInfo.h"
-#include "Reflection.hpp"
 #include "Buffer.hpp"
+#include "NonCopyable.h"
+#include "Reflection.hpp"
+#include "VideoInfo.h"
 
 namespace slark {
 
 enum class DemuxerType {
     Unknown = 0,
-    FLV,
     MP4,
     HLS,
+    TS,
     WAV,
 };
 
 struct DemuxerConfig {
-    uint64_t fileSize = 0;
     std::string filePath;
 };
 
@@ -35,6 +33,7 @@ struct DemuxerInfo {
     DemuxerType type = DemuxerType::Unknown;
     std::string symbol;
     std::string demuxerName;
+    uint64_t symbolOffset = 0;
 };
 
 struct DemuxerHeaderInfo {
@@ -56,14 +55,14 @@ struct DemuxerResult {
     DemuxerResultCode resultCode = DemuxerResultCode::Normal;
     AVFramePtrArray audioFrames;
     AVFramePtrArray videoFrames;
+    uint64_t sourceGeneration = 0;
 };
 
-class IDemuxer : public NonCopyable {
+class IDemuxer : public NonCopyMovable {
+ public:
+    virtual ~IDemuxer() = default;
 
-public:
-    ~IDemuxer() override = default;
-
-public:
+ public:
     virtual bool open(std::unique_ptr<Buffer>&) noexcept = 0;
 
     virtual void close() noexcept = 0;
@@ -76,7 +75,14 @@ public:
         videoInfo_.reset();
         audioInfo_.reset();
     }
-    
+
+    virtual void flush() noexcept {
+        isCompleted_ = false;
+        if (buffer_) {
+            buffer_->reset();
+        }
+    }
+
     virtual void seekPos(uint64_t pos) noexcept {
         isCompleted_ = false;
         if (buffer_) {
@@ -86,8 +92,14 @@ public:
     }
 
     virtual DemuxerResult parseData(DataPacket& packet) noexcept = 0;
-     
-    ///In HLS, what you get is the TS index, while in other cases, it’s the file offset.
+
+    virtual DemuxerResult endOfStream() noexcept {
+        isCompleted_ = true;
+        DemuxerResult result;
+        result.resultCode = DemuxerResultCode::FileEnd;
+        return result;
+    }
+
     [[nodiscard]] virtual uint64_t getSeekToPos(double) noexcept = 0;
 
     [[nodiscard]] bool isOpened() const noexcept {
@@ -117,14 +129,18 @@ public:
     [[nodiscard]] std::shared_ptr<DemuxerHeaderInfo> headerInfo() noexcept {
         return headerInfo_;
     }
-    
+
     [[nodiscard]] CTime totalDuration() const noexcept {
         if (!isOpened_) {
             return {};
         }
         return totalDuration_;
     }
-    
+
+    virtual CTime computeTotalDuration() const noexcept {
+        return totalDuration_;
+    }
+
     [[nodiscard]] DemuxerType type() const noexcept {
         return type_;
     }
@@ -136,11 +152,19 @@ public:
         return 0;
     }
 
-    virtual void init(DemuxerConfig config) noexcept{
+    virtual void init(DemuxerConfig config) noexcept {
         config_ = std::move(config);
     }
-    
-protected:
+
+    [[nodiscard]] std::optional<uint64_t> pendingSeekPos() const noexcept {
+        return pendingSeekPos_;
+    }
+
+    void resetPendingSeek() noexcept {
+        pendingSeekPos_.reset();
+    }
+
+ protected:
     bool isOpened_ = false;
     bool isCompleted_ = false;
     DemuxerConfig config_;
@@ -150,8 +174,7 @@ protected:
     std::shared_ptr<VideoInfo> videoInfo_;
     std::shared_ptr<AudioInfo> audioInfo_;
     std::shared_ptr<DemuxerHeaderInfo> headerInfo_;
+    std::optional<uint64_t> pendingSeekPos_;
 };
 
-}//end namespace slark
-
-/* IDemuxer_hpp */
+}  // end namespace slark

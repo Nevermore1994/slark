@@ -1,78 +1,59 @@
-cmake_minimum_required(VERSION 3.20)
+set(MODULE_NAME slark_http)
 
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
+slark_collect_sources(HTTP_FILES "${CMAKE_CURRENT_SOURCE_DIR}")
+set(HTTP_SOURCES ${HTTP_FILES})
+list(FILTER HTTP_SOURCES EXCLUDE REGEX "\\.(h|hpp)$")
+set(HTTP_HEADERS ${HTTP_FILES})
+list(FILTER HTTP_HEADERS EXCLUDE REGEX "\\.(cpp|mm|m)$")
 
-set(MODULE_NAME http_request)
+# HTTPS 支持选项
+option(ENABLE_HTTPS "Enable HTTPS support" ON)
 
-set(SRC_FILE_LISTS *.cpp)
-set(PRIVATE_HEADER_FILE_LIST include/*.hpp include/*.h)
-set(PUBLIC_HEADER_FILE_LIST include/public/*.hpp include/public/*.h)
-
-find_package(Threads REQUIRED)
-
-file(GLOB FILES ${SRC_FILE_LISTS} ${PRIVATE_HEADER_FILE_LIST} ${PUBLIC_HEADER_FILE_LIST})
-
-add_library(${MODULE_NAME} ${FILES})
-
-target_include_directories(${MODULE_NAME} PRIVATE include)
-target_include_directories(${MODULE_NAME} PUBLIC include/public)
-
-option(DISABLE_HTTPS "disable https" OFF)
-
-macro(fetch_openssl)
-    set(OPENSSL_URL "https://github.com/Nevermore1994/openssl/archive/refs/tags/3.0.13.zip")
-    set(OPENSSL_DOWNLOAD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/openssl)
-    set(OPENSSL_UNPACK_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/openssl)
-
-    message("download openssl lib ${OPENSSL_DOWNLOAD_DIR}")
-    file(DOWNLOAD
-            ${OPENSSL_URL}
-            ${OPENSSL_DOWNLOAD_DIR}/openssl.zip
-            SHOW_PROGRESS
-    )
-
-    message("download openssl lib ${OPENSSL_UNPACK_DIR}")
-    file(ARCHIVE_EXTRACT
-            INPUT ${OPENSSL_DOWNLOAD_DIR}/openssl.zip
-            DESTINATION ${OPENSSL_UNPACK_DIR}
-    )
-    file(REMOVE ${OPENSSL_DOWNLOAD_DIR}/openssl.zip)
-endmacro()
-
-if (NOT DISABLE_HTTPS)
-    message(STATUS "enable https")
-    if (${BUILD_PLATFORM} STREQUAL "iOS")
-        fetch_openssl()
-        set(OPENSSL_LIBRARY_ROOT ../third_party/openssl/ios)
-        set(SSL_LIBRARY ${OPENSSL_LIBRARY_ROOT}/libssl.a)
-        set(CRYPTO_LIBRARY ${OPENSSL_LIBRARY_ROOT}libcrypto.a)
-        target_link_libraries(${MODULE_NAME} PUBLIC ${SSL_LIBRARY} ${CRYPTO_LIBRARY})
-        target_include_directories(${MODULE_NAME} PUBLIC ${OPENSSL_LIBRARY_ROOT}/include)
-        target_compile_definitions(${MODULE_NAME} PUBLIC SLARK_IOS)
-        target_include_directories(${MODULE_NAME} PRIVATE ../platform/iOS/)
-    elseif(${BUILD_PLATFORM} STREQUAL "Android")
-        fetch_openssl()
-        set(OPENSSL_LIBRARY_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/openssl/android)
-        set(SSL_LIBRARY ${OPENSSL_LIBRARY_ROOT}/libssl.a)
-        set(CRYPTO_LIBRARY ${OPENSSL_LIBRARY_ROOT}/libcrypto.a)
-        target_link_libraries(${MODULE_NAME} PUBLIC ${SSL_LIBRARY} ${CRYPTO_LIBRARY})
-        target_include_directories(${MODULE_NAME} PUBLIC ${OPENSSL_LIBRARY_ROOT}/include)
-        target_compile_definitions(${MODULE_NAME} PUBLIC SLARK_ANDROID)
-        target_include_directories(${MODULE_NAME} PRIVATE ../platform/Android/sdk/src/main/cpp)
-    else()
-        find_package(OpenSSL REQUIRED)
-        message(STATUS "OPENSSL_FOUND: ${OPENSSL_FOUND}")
-        message(STATUS "OPENSSL_INCLUDE_DIR: ${OPENSSL_INCLUDE_DIR}")
-        message(STATUS "OPENSSL_LIBRARIES: ${OPENSSL_LIBRARIES}")
-        message(STATUS "OPENSSL_CRYPTO_LIBRARY: ${OPENSSL_CRYPTO_LIBRARY}")
-        target_link_libraries(${MODULE_NAME} PUBLIC OpenSSL::SSL OpenSSL::Crypto)
-    endif()
-    target_compile_definitions(${MODULE_NAME} PUBLIC ENABLE_HTTPS)
+if(NOT ENABLE_HTTPS)
+    list(FILTER HTTP_SOURCES EXCLUDE REGEX ".*SSL.*")
+    list(FILTER HTTP_HEADERS EXCLUDE REGEX ".*SSL.*")
+    list(FILTER HTTP_HEADERS EXCLUDE REGEX ".*Https.*")
+    message(STATUS "HTTPS support disabled")
 else()
-    message(STATUS "disable https")
-endif ()
+    message(STATUS "HTTPS support enabled")
+endif()
 
+add_library(${MODULE_NAME} OBJECT ${HTTP_SOURCES} ${HTTP_HEADERS})
 
-target_include_directories(${MODULE_NAME} PUBLIC ../base)
-target_link_libraries(${MODULE_NAME} PUBLIC ${CMAKE_THREAD_LIBS_INIT})
+target_include_directories(${MODULE_NAME}
+    PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(${MODULE_NAME} PUBLIC slark_base Threads::Threads)
+
+# HTTPS/OpenSSL 支持
+if(ENABLE_HTTPS)
+    target_compile_definitions(${MODULE_NAME} PUBLIC ENABLE_HTTPS)
+
+    # iOS/Android 必须从源码编译对应平台的 OpenSSL，不能使用宿主机系统库
+    # - Android: 动态库（.so），打入 AAR
+    # - iOS:     静态库（.a），静态链接进 framework
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/OpenSSL.cmake")
+            include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/OpenSSL.cmake)
+            target_link_openssl(${MODULE_NAME} PUBLIC)
+        else()
+            message(FATAL_ERROR "cmake/OpenSSL.cmake not found. Required for iOS/Android HTTPS support.")
+        endif()
+    else()
+        # 桌面平台使用系统 OpenSSL
+        find_package(OpenSSL REQUIRED)
+        target_link_libraries(${MODULE_NAME} PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+        message(STATUS "Using system OpenSSL: ${OPENSSL_VERSION}")
+    endif()
+endif()
+
+# 平台特定设置
+if(DEFINED BUILD_PLATFORM)
+    if(BUILD_PLATFORM STREQUAL "iOS")
+        target_compile_definitions(${MODULE_NAME} PUBLIC SLARK_IOS)
+    elseif(BUILD_PLATFORM STREQUAL "Android")
+        target_compile_definitions(${MODULE_NAME} PUBLIC SLARK_ANDROID)
+    endif()
+endif()

@@ -1,25 +1,28 @@
 //
-// Created by Nevermore on 2025/4/26.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 #pragma once
-#include <unordered_map>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
+
 #include "NonCopyable.h"
 
 namespace slark {
 
 template <typename T>
-class Manager: public NonCopyable{
-public:
+class Manager : public NonCopyMovable {
+ public:
     using RefPtr = std::shared_ptr<T>;
+
     static Manager& shareInstance() noexcept {
         static auto instance_ = std::unique_ptr<Manager>(new Manager<T>());
         return *instance_;
     }
 
-    ~Manager() override = default;
-public:
+    ~Manager() = default;
+
+ public:
     RefPtr find(const std::string& itemId) noexcept {
         std::lock_guard lock(mutex_);
         if (manager_.contains(itemId)) {
@@ -33,17 +36,17 @@ public:
         manager_[itemId] = std::move(ptr);
     }
 
-
     void remove(const std::string& itemId) noexcept {
         std::lock_guard lock(mutex_);
         manager_.erase(itemId);
     }
-private:
+
+ private:
     Manager() = default;
 
-private:
+ private:
     std::mutex mutex_;
     std::unordered_map<std::string, RefPtr> manager_;
 };
 
-}
+}  // namespace slark

@@ -1,3 +1,9 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
+
 package com.slark.api
 
 import android.view.Surface

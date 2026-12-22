@@ -1,3 +1,8 @@
+
+//
+// Copyright (c) 2026 Nevermore-. All rights reserved.
+//
+
 package com.slark.demo.ui
 
 data class PlayUrl(val name: String, val url: String) {

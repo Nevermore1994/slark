@@ -1,17 +1,15 @@
 //
-// Created by Nevermore- on 2025/5/7.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
 #include "Texture.h"
-#include <unordered_set>
-#include <thread>
 
 namespace slark {
 
 class FrameBuffer {
-public:
+ public:
     explicit FrameBuffer(TexturePtr texture);
 
     ~FrameBuffer();
@@ -48,20 +46,17 @@ public:
         return p;
     }
 
-private:
+ private:
     bool init() noexcept;
 
     void release() noexcept;
 
-private:
+ private:
     GLint prevFrameBufferId_ = 0;
     GLuint frameBufferId_ = 0;
     TexturePtr texture_;
-    std::unordered_set<std::thread::id> activeThreads_;
 };
 
 using FrameBufferRefPtr = std::shared_ptr<FrameBuffer>;
 
-} // slark
-
-
+}  // namespace slark

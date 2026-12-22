@@ -1,75 +1,91 @@
+
 //
-//  AudioRender.m
-//  slark
-//
-//  Created by Nevermore on 2022/8/13.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
-#import <AudioToolbox/AudioToolbox.h>
-#include "AudioDescription.h"
 #include "AudioRender.h"
-#include "Log.hpp"
+
+#import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+
+#include "AudioDescription.h"
 #include "Base.h"
+#include "AudioRenderSink.h"
+#include "Log.hpp"
 #include "MediaDefs.h"
 #include "TimerManager.h"
 
 #define VOLUME_UNIT_INPUT_BUS0 0
 
 static constexpr AudioUnitElement kAudioRemoteIOUnitOutputBus = 0;
-static constexpr AudioUnitElement kAudioRemoteIOUnitInputBus = 1;
 
 static constexpr AudioUnitElement kMixerInputBus = 0;
 static constexpr AudioUnitElement kMixerOutputBus = 0;
-
-static constexpr AudioUnitElement kEffectInputBus = 0;
-static constexpr AudioUnitElement kEffectOutputBus = 0;
 
 namespace slark {
 
 using namespace slark;
 
+namespace {
+
+// Hands the engine's AudioRenderSink the platform AudioUnit render at static-init time.
+struct IOSAudioRenderFactoryRegistration {
+    IOSAudioRenderFactoryRegistration() {
+        engine::setPlatformAudioRenderFactory(
+            [](const std::shared_ptr<AudioInfo>& info) -> std::shared_ptr<IAudioRender> {
+                return createAudioRender(info);
+            });
+    }
+};
+
+static IOSAudioRenderFactoryRegistration iosAudioRenderFactoryRegistration;
+
+}  // namespace
+
 std::shared_ptr<IAudioRender> createAudioRender(const std::shared_ptr<AudioInfo>& audioInfo) {
-    SAssert(audioInfo != nullptr, "[audio render] audio render info is nullptr");
+    LogA(audioInfo != nullptr, "[audio render] audio render info is nullptr");
     return std::make_unique<AudioRender>(audioInfo);
 }
 
-bool checkOSStatus(OSStatus status, const char *errorMsg)
-{
+bool checkOSStatus(OSStatus status, const char* errorMsg) {
     if (status != noErr) {
-        NSError *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
-        LogE("[audio render] Error happen in {}, and status = {}, info:{}\n", errorMsg, status, [[error description] UTF8String]);
+        NSError* error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
+        LogE("[audio render] Error happen in {}, and status = {}, info:{}\n", errorMsg, status,
+             [[error description] UTF8String]);
         return false;
     }
     return true;
 }
 
-static OSStatus AudioRenderCallback(void *inRefCon,
-                                    AudioUnitRenderActionFlags *ioActionFlags,
+static OSStatus AudioRenderCallback(void* inRefCon,
+                                    AudioUnitRenderActionFlags* ioActionFlags,
                                     const AudioTimeStamp* /*inTimeStamp*/,
                                     UInt32 /*inBusNumber*/,
                                     UInt32 /*inNumberFrames*/,
-                                    AudioBufferList *__nullable ioData)
-{
+                                    AudioBufferList* __nullable ioData) {
     @autoreleasepool {
         auto render = static_cast<AudioRender*>(inRefCon);
-        
+
         auto silenceHandler = [&]() {
             *ioActionFlags |= kAudioUnitRenderAction_OutputIsSilence;
             for (decltype(ioData->mNumberBuffers) i = 0; i < ioData->mNumberBuffers; i++) {
-                std::fill(reinterpret_cast<uint8_t*>(ioData->mBuffers[i].mData), reinterpret_cast<uint8_t*>(ioData->mBuffers[i].mData) + ioData->mBuffers[i].mDataByteSize, 0);
+                std::fill(reinterpret_cast<uint8_t*>(ioData->mBuffers[i].mData),
+                          reinterpret_cast<uint8_t*>(ioData->mBuffers[i].mData) +
+                              ioData->mBuffers[i].mDataByteSize,
+                          0);
             };
             return noErr;
         };
         if (render->status() != RenderStatus::Playing) {
             return silenceHandler();
         }
-        
-        
+
         if (!render->isNeedRequestData()) {
-            LogI("[audio render] now no need data, status:{}", static_cast<uint32_t>(render->status()));
+            LogI("[audio render] now no need data, status:{}",
+                 static_cast<uint32_t>(render->status()));
             return silenceHandler();
         }
-        
+
         for (decltype(ioData->mNumberBuffers) i = 0; i < ioData->mNumberBuffers; i++) {
             auto dataPtr = reinterpret_cast<uint8_t*>(ioData->mBuffers[i].mData);
             auto needSize = ioData->mBuffers[i].mDataByteSize;
@@ -77,9 +93,8 @@ static OSStatus AudioRenderCallback(void *inRefCon,
                 continue;
             }
             AudioDataFlag flag = AudioDataFlag::Normal;
-            auto size = render->requestAudioData(dataPtr, needSize, flag);
-            LogI("[audio render] get audio data:{}", size);
-            if (size < ioData->mBuffers[i].mDataByteSize) {
+            uint32_t size = render->requestAudioData(dataPtr, needSize, flag);
+            if (size < needSize) {
                 std::fill_n(dataPtr + size, needSize - size, 0);
             }
         }
@@ -87,35 +102,37 @@ static OSStatus AudioRenderCallback(void *inRefCon,
     }
 }
 
-Time::TimeDelta AudioRender::getLatency() noexcept {
-    Float64 volumelLatency = 0.0;
-    Float64 renderLatency = 0.0;
-    UInt32 size = sizeof(Float64);
-    AudioUnitGetProperty(renderUnit_, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &renderLatency, &size);
-    AudioUnitGetProperty(volumeUnit_, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0, &volumelLatency, &size);
-    return Time::TimeDelta::fromSeconds(volumelLatency + renderLatency);
+Time::TimeDelta AudioRender::getHardwareLatency() noexcept {
+    return Time::TimeDelta(latencyUs_.load(std::memory_order_acquire));
 }
 
-AudioRender::AudioRender(std::shared_ptr<AudioInfo> audioInfo)
-    : IAudioRender(audioInfo) {
+AudioRender::AudioRender(std::shared_ptr<AudioInfo> audioInfo) : IAudioRender(audioInfo) {
     auto isSuccess = checkFormat();
     if (isSuccess) {
         setupAudioComponent();
     }
     using namespace std::chrono_literals;
-    timerId_ = TimerManager::shareInstance().runLoop(
-        3000ms, [this]() {
-            if (status_ != RenderStatus::Playing) {
-                return;
-            }
-            latency_ = getLatency();
-            LogI("audio render latency: {}", latency_.toMilliSeconds());
+    timerId_ = TimerManager::shareInstance().runLoop(200ms, [this]() {
+        if (status_ != RenderStatus::Playing) {
+            return;
         }
-    );
+        Float64 volLatency = 0.0, renderLatency = 0.0;
+        UInt32 size = sizeof(Float64);
+        AudioUnitGetProperty(renderUnit_, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0,
+                             &renderLatency, &size);
+        AudioUnitGetProperty(volumeUnit_, kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0,
+                             &volLatency, &size);
+        // Add the AVAudioSession hardware I/O buffer latency for the full pipeline latency
+        AVAudioSession* session = [AVAudioSession sharedInstance];
+        const Float64 hwLatency = session.outputLatency + session.IOBufferDuration;
+        auto us = static_cast<int64_t>((volLatency + renderLatency + hwLatency) * 1'000'000.0);
+        latencyUs_.store(us, std::memory_order_release);
+    });
     status_ = isSuccess ? RenderStatus::Ready : RenderStatus::Error;
 }
 
 AudioRender::~AudioRender() {
+    TimerManager::shareInstance().cancel(timerId_);
     stop();
 }
 
@@ -124,12 +141,11 @@ void AudioRender::play() noexcept {
         LogI("[audio render] in error status.");
         return;
     }
-    if (status_ == RenderStatus::Playing ||
-        status_ == RenderStatus::Stop) {
-        LogI("[audio render] start play return:{}", static_cast<uint32_t>(status_));
+    if (status_ == RenderStatus::Playing || status_ == RenderStatus::Stop) {
+        LogI("[audio render] start play return:{}", static_cast<uint32_t>(status_.load()));
         return;
     }
-    AudioOutputUnitStart(volumeUnit_);
+    // MultiChannelMixer is driven by RemoteIO, so only RemoteIO needs to start
     AudioOutputUnitStart(renderUnit_);
     status_ = RenderStatus::Playing;
     LogI("[audio render] play.");
@@ -141,10 +157,10 @@ void AudioRender::pause() noexcept {
         return;
     }
     if (status_ == RenderStatus::Pause || status_ == RenderStatus::Stop) {
-        LogI("[audio render] pause return:{}", static_cast<uint32_t>(status_));
+        LogI("[audio render] pause return:{}", static_cast<uint32_t>(status_.load()));
         return;
     }
-    AudioOutputUnitStop(volumeUnit_);
+    // MultiChannelMixer is driven by RemoteIO, so only RemoteIO needs to stop
     AudioOutputUnitStop(renderUnit_);
     status_ = RenderStatus::Pause;
     LogI("[audio render] pause.");
@@ -156,10 +172,11 @@ void AudioRender::flush() noexcept {
         return;
     }
     if (status_ == RenderStatus::Stop) {
-        LogI("[audio render] flush return:{}", static_cast<uint32_t>(status_));
+        LogI("[audio render] flush return:{}", static_cast<uint32_t>(status_.load()));
         return;
     }
-    checkOSStatus(AudioUnitReset(volumeUnit_, kAudioUnitScope_Global, kMixerOutputBus), "flush error.");
+    checkOSStatus(AudioUnitReset(volumeUnit_, kAudioUnitScope_Global, kMixerOutputBus),
+                  "flush error.");
 }
 
 void AudioRender::renderEnd() noexcept {
@@ -173,15 +190,16 @@ void AudioRender::stop() noexcept {
         return;
     }
     status_ = RenderStatus::Stop;
-    
+
+    // Stop RemoteIO first, then dispose in renderUnit -> volumeUnit order
     if (renderUnit_) {
         AudioOutputUnitStop(renderUnit_);
         AudioComponentInstanceDispose(renderUnit_);
         renderUnit_ = nullptr;
     }
-    
+
     if (volumeUnit_) {
-        AudioOutputUnitStop(volumeUnit_);
+        AudioUnitUninitialize(volumeUnit_);
         AudioComponentInstanceDispose(volumeUnit_);
         volumeUnit_ = nullptr;
     }
@@ -189,21 +207,22 @@ void AudioRender::stop() noexcept {
 }
 
 void AudioRender::reset() noexcept {
-    clock_.reset();
-    renderedDataLength_ = 0;
+    // The platform layer does not reset the clock; AudioRenderComponent manages it
 }
 
 void AudioRender::setVolume(float volume) noexcept {
-    if (isEqual(volume, volume_)) {
+    if (std::fabs(volume - volume_) < std::numeric_limits<float>::epsilon()) {
         return;
     }
     volume_ = volume;
-    AudioUnitSetParameter(volumeUnit_, kMultiChannelMixerParam_Volume, kAudioUnitScope_Input, 0, volume / 100.0f, 0);
+    AudioUnitSetParameter(volumeUnit_, kMultiChannelMixerParam_Volume, kAudioUnitScope_Input, 0,
+                          volume, 0);
     LogI("set volume:{}", volume);
 }
 
 bool AudioRender::isNeedRequestData() const noexcept {
-    if (status_ == RenderStatus::Stop || status_ == RenderStatus::Pause || status_ == RenderStatus::Error) {
+    if (status_ == RenderStatus::Stop || status_ == RenderStatus::Pause ||
+        status_ == RenderStatus::Error) {
         LogI("audio render not need data.");
         return false;
     }
@@ -215,78 +234,86 @@ bool AudioRender::checkFormat() const noexcept {
         LogE("[audio render] audio render format is nullptr.");
         return false;
     }
-    if (audioInfo_->channels == 0 || audioInfo_->sampleRate == 0.0f || audioInfo_->bitsPerSample == 0) {
+    if (audioInfo_->channels == 0 || audioInfo_->sampleRate == 0.0f ||
+        audioInfo_->bitsPerSample == 0) {
         LogE("[audio render] audio render format is invalid.");
         return false;
     }
     return true;
 }
 
-Time::TimePoint AudioRender::playedTime() noexcept {
-    auto time = clock_.time();
-    if (time.point() < latency_.point()) {
-        return 0.0;
-    }
-    return time - latency_;
-}
-
 bool AudioRender::setupAudioComponent() noexcept {
     AudioComponentDescription volumeAudioDesc = {
-       .componentType = kAudioUnitType_Mixer,
-       .componentSubType = kAudioUnitSubType_MultiChannelMixer,
-       .componentManufacturer = kAudioUnitManufacturer_Apple,
-       .componentFlags = 0,
-       .componentFlagsMask = 0,
+        .componentType = kAudioUnitType_Mixer,
+        .componentSubType = kAudioUnitSubType_MultiChannelMixer,
+        .componentManufacturer = kAudioUnitManufacturer_Apple,
+        .componentFlags = 0,
+        .componentFlagsMask = 0,
     };
-    
+
     auto volumeComponent = AudioComponentFindNext(nullptr, &volumeAudioDesc);
-    if (!volumeComponent || !checkOSStatus(AudioComponentInstanceNew(volumeComponent, &volumeUnit_), "create volume unit error")) {
+    if (!volumeComponent || !checkOSStatus(AudioComponentInstanceNew(volumeComponent, &volumeUnit_),
+                                           "create volume unit error")) {
         return false;
     }
-       
+
     AudioComponentDescription renderDesc = {
-       .componentType = kAudioUnitType_Output,
-       .componentSubType = kAudioUnitSubType_RemoteIO,
-       .componentManufacturer = kAudioUnitManufacturer_Apple,
-       .componentFlags = 0,
-       .componentFlagsMask = 0,
+        .componentType = kAudioUnitType_Output,
+        .componentSubType = kAudioUnitSubType_RemoteIO,
+        .componentManufacturer = kAudioUnitManufacturer_Apple,
+        .componentFlags = 0,
+        .componentFlagsMask = 0,
     };
 
     auto renderComponent = AudioComponentFindNext(nullptr, &renderDesc);
-    if (!renderComponent || !checkOSStatus(AudioComponentInstanceNew(renderComponent, &renderUnit_), "create render component error")) {
-       return false;
+    if (!renderComponent || !checkOSStatus(AudioComponentInstanceNew(renderComponent, &renderUnit_),
+                                           "create render component error")) {
+        return false;
     }
     auto format = convertInfo2Description(*audioInfo_);
-    
-    // Set the format on the input scope of the output element/bus.
+
+    // Set the format on the input scope of the output element / bus.
     if (!checkOSStatus(AudioUnitSetProperty(renderUnit_, kAudioUnitProperty_StreamFormat,
-                                       kAudioUnitScope_Input, kAudioRemoteIOUnitOutputBus, &format, sizeof(format)),
-                  "set Property_StreamFormat on outputbus : input scope")) {
-       return false;
+                                            kAudioUnitScope_Input, kAudioRemoteIOUnitOutputBus,
+                                            &format, sizeof(format)),
+                       "set Property_StreamFormat on outputbus : input scope")) {
+        return false;
     }
     AudioUnitConnection connection;
     connection.sourceAudioUnit = volumeUnit_;
     connection.sourceOutputNumber = kMixerOutputBus;
-    connection.destInputNumber = kAudioRemoteIOUnitOutputBus; //loudspeaker
-    if (!checkOSStatus(AudioUnitSetProperty(renderUnit_, kAudioUnitProperty_MakeConnection, kAudioUnitScope_Input, kAudioRemoteIOUnitOutputBus, &connection, sizeof(connection)), "volume unit connect render unit error")) {
+    connection.destInputNumber = kAudioRemoteIOUnitOutputBus;
+    if (!checkOSStatus(AudioUnitSetProperty(renderUnit_, kAudioUnitProperty_MakeConnection,
+                                            kAudioUnitScope_Input, kAudioRemoteIOUnitOutputBus,
+                                            &connection, sizeof(connection)),
+                       "volume unit connect render unit error")) {
         return false;
     }
-    
-    if (!checkOSStatus(AudioUnitSetProperty(volumeUnit_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, kMixerOutputBus, &format, sizeof(format)), "set volume input format fail")) {
+
+    if (!checkOSStatus(
+            AudioUnitSetProperty(volumeUnit_, kAudioUnitProperty_StreamFormat,
+                                 kAudioUnitScope_Input, kMixerOutputBus, &format, sizeof(format)),
+            "set volume input format fail")) {
         return false;
     }
     AURenderCallbackStruct callback;
     callback.inputProc = AudioRenderCallback;
     callback.inputProcRefCon = this;
-    if (!checkOSStatus(AudioUnitSetProperty(volumeUnit_, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, kMixerInputBus, &callback, sizeof(AURenderCallbackStruct)), "add data callback fail")) {
+    if (!checkOSStatus(AudioUnitSetProperty(volumeUnit_, kAudioUnitProperty_SetRenderCallback,
+                                            kAudioUnitScope_Input, kMixerInputBus, &callback,
+                                            sizeof(AURenderCallbackStruct)),
+                       "add data callback fail")) {
         return false;
     }
-    if (!checkOSStatus(AudioUnitSetProperty(volumeUnit_, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, kMixerInputBus, &format, sizeof(format)), "set input format error")) {
+    if (!checkOSStatus(
+            AudioUnitSetProperty(volumeUnit_, kAudioUnitProperty_StreamFormat,
+                                 kAudioUnitScope_Input, kMixerInputBus, &format, sizeof(format)),
+            "set input format error")) {
         return false;
     }
 
-    return checkOSStatus(AudioUnitInitialize(volumeUnit_), "init volume audio unit error") && checkOSStatus(AudioUnitInitialize(renderUnit_), "init render audio unit error");
+    return checkOSStatus(AudioUnitInitialize(volumeUnit_), "init volume audio unit error") &&
+           checkOSStatus(AudioUnitInitialize(renderUnit_), "init render audio unit error");
 }
 
-}
-
+}  // namespace slark

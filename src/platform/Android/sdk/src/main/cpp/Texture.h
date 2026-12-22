@@ -1,15 +1,17 @@
 //
-// Created by Nevermore- on 2025/5/6.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
-#include "BitMap.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
-#include <vector>
+
 #include <mutex>
+#include <vector>
+
+#include "BitMap.h"
 
 namespace slark {
 
@@ -20,10 +22,12 @@ struct TextureConfig {
         GLint s = GL_CLAMP_TO_EDGE;
         GLint t = GL_CLAMP_TO_EDGE;
     };
+
     struct Filter {
         GLint min = GL_LINEAR;
         GLint mag = GL_LINEAR;
     };
+
     Warp warp{};
     Filter filter{};
     GLint internalFormat = GL_RGBA;
@@ -32,13 +36,8 @@ struct TextureConfig {
 };
 
 class Texture {
-public:
-    Texture(
-        uint32_t width,
-        uint32_t height,
-        TextureConfig config = {},
-        DataPtr data = nullptr
-    );
+ public:
+    Texture(uint32_t width, uint32_t height, TextureConfig config = {}, DataPtr data = nullptr);
 
     ~Texture();
 
@@ -56,7 +55,7 @@ public:
         return textureId_;
     }
 
-    [[nodiscard]] const TextureConfig &config() const noexcept {
+    [[nodiscard]] const TextureConfig& config() const noexcept {
         return config_;
     }
 
@@ -65,17 +64,11 @@ public:
     }
 
     void bind() const noexcept {
-        glBindTexture(
-            GL_TEXTURE_2D,
-            textureId_
-        );
+        glBindTexture(GL_TEXTURE_2D, textureId_);
     }
 
     void unbind() const noexcept {
-        glBindTexture(
-            GL_TEXTURE_2D,
-            0
-        );
+        glBindTexture(GL_TEXTURE_2D, 0);
     }
 
     void setManager(std::weak_ptr<TexturePool> manager) noexcept {
@@ -88,7 +81,7 @@ public:
 
     static void releaseResource(std::unique_ptr<Texture> texture) noexcept;
 
-private:
+ private:
     uint32_t width_;
     uint32_t height_;
     TextureConfig config_;
@@ -99,4 +92,4 @@ private:
 using TexturePtr = std::unique_ptr<Texture>;
 using TextureRefPtr = std::shared_ptr<Texture>;
 
-} // namespace slark
+}  // namespace slark

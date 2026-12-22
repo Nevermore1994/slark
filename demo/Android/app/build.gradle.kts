@@ -4,9 +4,17 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// assets 目录不入库，媒体样本在 test_sample/ 下，测试和音频页都从 assets 读 sample-3s.wav。
+val syncSampleAssets = tasks.register<Copy>("syncSampleAssets") {
+    from(File(projectDir, "../../../test_sample/sample-3s.wav"))
+    into(layout.buildDirectory.dir("generated/samples"))
+}
+
 android {
     namespace = "com.slark.demo"
     compileSdk = 35
+
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/samples"))
 
     defaultConfig {
         applicationId = "com.slark.demo"
@@ -39,6 +47,8 @@ android {
     }
     ndkVersion = "29.0.13113456"
 }
+
+tasks.named("preBuild") { dependsOn(syncSampleAssets) }
 
 dependencies {
     implementation(project(":sdk"))

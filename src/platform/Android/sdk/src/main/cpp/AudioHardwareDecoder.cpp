@@ -1,8 +1,9 @@
 //
-// Created by Nevermore on 2025/3/9.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #include "AudioHardwareDecoder.h"
+
 #include "DecoderConfig.h"
 #include "NativeHardwareDecoder.h"
 
@@ -11,85 +12,61 @@ namespace slark {
 void AudioHardwareDecoder::flush() noexcept {
     NativeDecoder::flush();
     isCompleted_ = false;
+    pendingEOSFrame_.reset();
 }
 
-DecoderErrorCode AudioHardwareDecoder::decode(AVFrameRefPtr &frame) noexcept {
+Error AudioHardwareDecoder::decode(AVFrameRefPtr& frame) noexcept {
     assert(frame && frame->isAudio());
     NativeDecodeFlag flag = NativeDecodeFlag::None;
     if (frame->info->isEndOfStream) {
         flag = NativeDecodeFlag::EndOfStream;
     }
     auto res = NativeHardwareDecoder::sendPacket(
-        decoderId_,
-        frame->data,
-        int64_t(frame->ptsTime() * 1000000), // convert to microseconds
-        flag,
-        false // false for audio
-    );
-    if (res > DecoderErrorCode::Unknown) {
-        LogI("send audio packet success, pts:{}, dts:{}, pts time:{}, dts time:{}",
-             frame->pts,
-             frame->dts,
-             frame->ptsTime(),
-             frame->dtsTime()
-        );
+        decoderId_, frame->data,
+        int64_t(frame->ptsTime() * 1000000),  // convert to microseconds
+        flag, PacketType::Audio);
+    if (res != Error::Success && res != Error::CodecAgain && res != Error::CodecNotProcessed) {
+        LogE("decode frame error:{}", toString(res));
+    } else if (res == Error::Success) {
+        LogIThrottle(2000, "send audio packet success, pts time:{:.3f}, isEOS:{}",
+                     frame->ptsTime(), frame->info->isEndOfStream);
     } else {
-        LogE("decode frame error:{}", static_cast<int>(res));
+        // Input queue full; the pipeline retries this frame.
+        LogIThrottle(2000, "send audio packet deferred ({})", toString(res));
+    }
+    // EOS queued successfully: mark completed immediately without relying on a native callback
+    if (frame->info->isEndOfStream && res == Error::Success) {
+        isCompleted_ = true;
+        LogI("audio EOS sent, mark completed");
+    }
+    // Cache EOS rejected by the codec (full input queue); retry after receiveDecodedData
+    if (frame->info->isEndOfStream && res == Error::CodecNotProcessed) {
+        pendingEOSFrame_ = frame;
     }
     return res;
 }
 
-bool AudioHardwareDecoder::open(std::shared_ptr<DecoderConfig> config) noexcept {
-    config_ = std::move(config);
-    auto audioConfig = std::dynamic_pointer_cast<AudioDecoderConfig>(config_);
-    if (!audioConfig) {
-        LogE("audio decoder config is invalid");
-        return false;
-    }
-    decoderId_ = NativeHardwareDecoder::createAudioDecoder(audioConfig);
-    if (decoderId_.empty()) {
-        LogE("create audio decoder failed");
-        return false;
-    }
-    NativeDecoderManager::shareInstance().add(
-        decoderId_,
-        shared_from_this());
-    LogI("create audio decoder:{}",
-         decoderId_);
-    isOpen_ = true;
-    return true;
-}
-
-void AudioHardwareDecoder::receiveDecodedData(
-    DataPtr data,
-    int64_t pts,
-    bool isCompleted
-) noexcept {
-    isCompleted_ = isCompleted;
-    if (isCompleted) {
-        LogI("audio decode completed");
-    }
-    if (!data || data->empty()) {
-        LogE("data is empty");
+void AudioHardwareDecoder::retryPendingEOS() noexcept {
+    if (!pendingEOSFrame_) {
         return;
     }
-    auto audioConfig = std::dynamic_pointer_cast<AudioDecoderConfig>(config_);
-    if (!audioConfig) {
-        LogE("audio decoder config is invalid");
+    if (!pendingEOSFrame_->info || !pendingEOSFrame_->info->isEndOfStream) {
+        pendingEOSFrame_.reset();
         return;
     }
-    auto frame = std::make_unique<AVFrame>(AVFrameType::Audio);
-    frame->pts = pts;
-    frame->dts = pts;
-    frame->timeScale = 1000000; //us
-    frame->data = std::move(data);
-    auto audioFrameInfo = std::make_shared<AudioFrameInfo>();
-    audioFrameInfo->sampleRate = audioConfig->sampleRate;
-    audioFrameInfo->channels = audioConfig->channels;
-    audioFrameInfo->bitsPerSample = audioConfig->bitsPerSample;
-    frame->info = std::move(audioFrameInfo);
-    invokeReceiveFunc(std::move(frame));
+    auto res = NativeHardwareDecoder::sendPacket(decoderId_, pendingEOSFrame_->data,
+                                                 int64_t(pendingEOSFrame_->ptsTime() * 1000000),
+                                                 NativeDecodeFlag::EndOfStream, PacketType::Audio);
+    if (res == Error::Success) {
+        isCompleted_ = true;
+        LogI("pending audio EOS retry success, mark completed");
+        pendingEOSFrame_.reset();
+    }
+    // CodecNotProcessed / CodecAgain -> keep pendingEOSFrame_ and retry on the next callback
 }
 
+void AudioHardwareDecoder::onDecodedDataReady() noexcept {
+    retryPendingEOS();
+}
 
-} // slark
+}  // namespace slark

@@ -1,41 +1,38 @@
 //
-// Created by Nevermore on 2025/3/9.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
-#include "NativeDecoderManager.h"
+#pragma once
+
+#include "AudioHardwareDecoderBase.h"
 
 namespace slark {
 
-class AudioHardwareDecoder : public NativeDecoder,
-                             public std::enable_shared_from_this<AudioHardwareDecoder> {
-public:
-    AudioHardwareDecoder()
-        : NativeDecoder(DecoderType::AACHardwareDecoder) {
-
-    }
+class AudioHardwareDecoder : public AudioHardwareDecoderBase<AudioHardwareDecoder> {
+ public:
+    AudioHardwareDecoder() : AudioHardwareDecoderBase(DecoderType::AACHardwareDecoder) {}
 
     ~AudioHardwareDecoder() override = default;
 
-    DecoderErrorCode decode(AVFrameRefPtr &frame) noexcept override;
-
-    bool open(std::shared_ptr<DecoderConfig> config) noexcept override;
+    Error decode(AVFrameRefPtr& frame) noexcept override;
 
     void flush() noexcept override;
 
-    inline static const DecoderTypeInfo &info() noexcept {
+    inline static const DecoderTypeInfo& info() noexcept {
         static DecoderTypeInfo info = {
-            DecoderType::RAW,
-            BaseClass::registerClass<AudioHardwareDecoder>(GetClassName(AudioHardwareDecoder))
-        };
+            DecoderType::AACHardwareDecoder,
+            Reflection::enroll<AudioHardwareDecoder>("AudioHardwareDecoder")};
         return info;
     }
 
-    void receiveDecodedData(
-        DataPtr data,
-        int64_t pts,
-        bool isCompleted
-    ) noexcept override;
+ protected:
+    void onDecodedDataReady() noexcept override;
+
+ private:
+    void retryPendingEOS() noexcept;
+
+    // EOS frame cached when sendPacket(EOS) is rejected by the codec, retried in receiveDecodedData
+    AVFrameRefPtr pendingEOSFrame_;
 };
 
-} // slark
-
+}  // namespace slark

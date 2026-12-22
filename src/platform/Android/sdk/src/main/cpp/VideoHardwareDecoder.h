@@ -1,61 +1,90 @@
 //
-// Created by Nevermore on 2025/3/6.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
 
+#include <atomic>
+#include <unordered_set>
+
+#include "DecoderConfig.h"
+#include "FrameBuffer.h"
 #include "NativeDecoderManager.h"
 #include "VideoDecodeResource.h"
-#include "DecoderConfig.h"
 
 namespace slark {
 
 class VideoHardwareDecoder : public NativeDecoder,
                              public std::enable_shared_from_this<VideoHardwareDecoder> {
-public:
+ public:
     explicit VideoHardwareDecoder(DecodeMode mode = DecodeMode::Texture)
-        : NativeDecoder(DecoderType::VideoHardWareDecoder),
-          mode_(mode) {
-    }
+        : NativeDecoder(DecoderType::VideoHardwareDecoder), mode_(mode) {}
 
     ~VideoHardwareDecoder() noexcept override;
 
-public:
+ public:
     bool open(std::shared_ptr<DecoderConfig> config) noexcept override;
 
-    DecoderErrorCode decode(AVFrameRefPtr &frame) noexcept override;
+    Error decode(AVFrameRefPtr& frame) noexcept override;
 
-    inline static const DecoderTypeInfo &info() noexcept {
+    bool hasPendingOutput() const noexcept override {
+        return mode_ == DecodeMode::Texture && pendingOutput_.load(std::memory_order_acquire);
+    }
+
+    Error renderOutput() noexcept override;
+
+    void clearPendingOutput() noexcept override {
+        pendingOutput_.store(false, std::memory_order_release);
+    }
+
+    inline static const DecoderTypeInfo& info() noexcept {
         static DecoderTypeInfo info = {
-            DecoderType::RAW,
-            BaseClass::registerClass<VideoHardwareDecoder>(GetClassName(VideoHardwareDecoder))
-        };
+            DecoderType::VideoHardwareDecoder,
+            Reflection::enroll<VideoHardwareDecoder>("VideoHardwareDecoder")};
         return info;
     }
 
-    void receiveDecodedData(
-        DataPtr data,
-        int64_t pts,
-        bool isCompleted
-    ) noexcept override;
+    void receiveDecodedData(DataPtr data, int64_t pts, bool isCompleted) noexcept override;
+
+    void onVideoSizeChanged(uint32_t width, uint32_t height) noexcept override;
 
     void flush() noexcept override;
-private:
-    DecoderErrorCode sendPacket(AVFrameRefPtr &frame) noexcept;
 
-    DecoderErrorCode decodeByteBufferMode(AVFrameRefPtr &frame) noexcept;
+    void close() noexcept override;
 
-    DecoderErrorCode decodeTextureMode(AVFrameRefPtr &frame) noexcept;
+    void stop() noexcept;
 
-    void requestDecodeVideoFrame() noexcept;
+ private:
+    Error sendPacket(AVFrameRefPtr& frame) noexcept;
+
+    bool tryAquireFrame(int64_t& pts, bool& isCompleted) noexcept;
 
     void initResource() noexcept;
-private:
+
+    std::shared_ptr<AVFrame> buildOutputFrame(FrameBuffer* fb,
+                                              int64_t pts,
+                                              uint32_t width,
+                                              uint32_t height) noexcept;
+
+    void retryPendingEOS() noexcept;
+
+    Error processOutputFrame(FrameBufferRefPtr& frameBuffer,
+                             int64_t pts,
+                             uint32_t curWidth,
+                             uint32_t curHeight) noexcept;
+
+ private:
     DecodeMode mode_;
     EGLSurface surface_ = nullptr;
     std::shared_ptr<VideoDecodeResource> resource_ = nullptr;
     std::unordered_set<int64_t> discardPackets_;
+    AVFrameRefPtr
+        pendingEOSFrame_;  ///< EOS frame cached when sendPacket(EOS) is rejected by the codec, retried after draining outputs
+
+    std::atomic<bool> pendingOutput_{false};
+    bool contextAttached_ = false;
+    std::atomic<uint32_t> renderWidth_{0};
+    std::atomic<uint32_t> renderHeight_{0};
 };
 
-} // slark
-
+}  // namespace slark

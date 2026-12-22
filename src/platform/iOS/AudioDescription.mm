@@ -1,8 +1,6 @@
+
 //
-//  AudioDescription.mm
-//  slark
-//
-//  Created by Nevermore on 2022/8/22.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #import "AudioDescription.h"
@@ -14,7 +12,7 @@ namespace slark {
 AudioStreamBasicDescription convertInfo2Description(const AudioInfo& info) {
     AudioStreamBasicDescription description;
     description.mFormatID = kAudioFormatLinearPCM;
-    description.mSampleRate = info.sampleRate;
+    description.mSampleRate = static_cast<Float64>(info.sampleRate);
     description.mChannelsPerFrame = info.channels;
     description.mFramesPerPacket = 1;
     description.mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked;
@@ -25,5 +23,4 @@ AudioStreamBasicDescription convertInfo2Description(const AudioInfo& info) {
     return description;
 }
 
-
-}
+}  // namespace slark

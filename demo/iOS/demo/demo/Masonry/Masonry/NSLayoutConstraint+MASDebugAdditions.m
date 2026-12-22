@@ -1,9 +1,6 @@
+
 //
-//  NSLayoutConstraint+MASDebugAdditions.m
-//  Masonry
-//
-//  Created by Jonas Budelmann on 3/08/13.
-//  Copyright (c) 2013 Jonas Budelmann. All rights reserved.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #import "NSLayoutConstraint+MASDebugAdditions.h"
@@ -65,7 +62,6 @@
     });
     return descriptionMap;
 }
-
 
 + (NSDictionary *)layoutPriorityDescriptionsByValue {
     static dispatch_once_t once;

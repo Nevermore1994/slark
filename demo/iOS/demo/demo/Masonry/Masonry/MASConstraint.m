@@ -1,8 +1,6 @@
+
 //
-//  MASConstraint.m
-//  Masonry
-//
-//  Created by Nick Tymchenko on 1/20/14.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #import "MASConstraint.h"

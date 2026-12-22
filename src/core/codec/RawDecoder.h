@@ -1,8 +1,5 @@
 //
-//  RawDecoder.hpp
-//  slark
-//
-//  Created by Nevermore on 2022/4/26.
+// Copyright (c) 2026 Nevermore-. All rights reserved.
 //
 
 #pragma once
@@ -13,11 +10,9 @@
 namespace slark {
 
 class RawDecoder : public IDecoder {
+ public:
+    RawDecoder() : IDecoder(DecoderType::RAW) {}
 
-public:
-    RawDecoder()
-        : IDecoder(DecoderType::RAW) {
-    }
     ~RawDecoder() override = default;
 
     bool open(std::shared_ptr<DecoderConfig> config) noexcept override;
@@ -28,15 +23,13 @@ public:
 
     void flush() noexcept override;
 
-    DecoderErrorCode decode(AVFrameRefPtr& frame) noexcept override;
+    Error decode(AVFrameRefPtr& frame) noexcept override;
 
     inline static const DecoderTypeInfo& info() noexcept {
-        static DecoderTypeInfo info = {
-            DecoderType::RAW,
-            BaseClass::registerClass<RawDecoder>(GetClassName(RawDecoder))
-        };
+        static DecoderTypeInfo info = {DecoderType::RAW,
+                                       Reflection::enroll<RawDecoder>("RawDecoder")};
         return info;
     }
 };
 
-}
+}  // namespace slark
