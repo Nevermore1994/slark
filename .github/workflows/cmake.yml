@@ -191,6 +191,24 @@ jobs:
       - name: Run iOS simulator tests
         run: ./scripts/run_integration_test.sh ios
 
+      - name: Configure host unit tests
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -B build-host \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++
+
+      - name: Build host unit tests
+        if: ${{ !cancelled() }}
+        run: cmake --build build-host --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
+
+      - name: Run host unit tests
+        if: ${{ !cancelled() }}
+        working-directory: build-host
+        # Retry once: runner jitter fails timing-sensitive tests, a real failure fails twice.
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure --repeat until-pass:2
+
       - name: Upload iOS test logs
         if: always()
         uses: actions/upload-artifact@v4
