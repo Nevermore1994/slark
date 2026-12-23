@@ -1,11 +1,11 @@
 #!/bin/bash
-# Android 平台构建配置脚本
+# Android platform build configuration script
 
-# Android 配置常量（用变量而非 readonly，避免 source 时重复声明报错）
+# Android configuration constants (use variables instead of readonly to avoid redeclaration errors when sourced)
 ANDROID_ABI="arm64-v8a"
 ANDROID_PLATFORM_VERSION="29"
 
-# 生成 Android 项目
+# Generate the Android project
 generate_android_project() {
     local script_dir="$1"
     local build_type="$2"
@@ -13,14 +13,14 @@ generate_android_project() {
     local disable_test="$4"
     local demo="$5"
     
-    print_info "生成 Android Ninja 项目..."
+    print_info "Generating Android Ninja project..."
     
     local output_dir="${script_dir}/cmake/build/${build_type}/Android"
     local ndk_toolchain="${ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake"
     local fc_cache="${script_dir}/.fetchcontent_cache/Android"
     
     if [[ ! -f "$ndk_toolchain" ]]; then
-        print_error "未找到 Android NDK 工具链文件: $ndk_toolchain"
+        print_error "Android NDK toolchain file not found: $ndk_toolchain"
         exit 1
     fi
     
@@ -36,31 +36,31 @@ generate_android_project() {
         -DFETCHCONTENT_BASE_DIR="$fc_cache" \
         $cmake_options
     
-    print_success "Android 项目生成成功"
+    print_success "Android project generated successfully"
     
     if [[ "$demo" == true ]]; then
         local demo_dir="${script_dir}/demo/Android"
-        [[ -d "$demo_dir" ]] && { print_info "打开 Android Demo 项目..."; open -a "Android Studio" "$demo_dir"; } \
-            || print_warning "未找到 Android Demo 目录: $demo_dir"
+        [[ -d "$demo_dir" ]] && { print_info "Opening Android demo project..."; open -a "Android Studio" "$demo_dir"; } \
+            || print_warning "Android demo directory not found: $demo_dir"
     else
         local android_src="${script_dir}/src/platform/Android"
-        [[ -d "$android_src" ]] && { print_info "打开 Android 源码项目..."; open -a "Android Studio" "$android_src"; }
+        [[ -d "$android_src" ]] && { print_info "Opening Android source project..."; open -a "Android Studio" "$android_src"; }
     fi
 }
 
-# 编译 AAR（含 C++ libslark.so）
-# 使用 Gradle :sdk:assemble<Variant> 驱动，C++ 由 externalNativeBuild 自动编译
+# Build the AAR (including the C++ libslark.so)
+# Driven by Gradle :sdk:assemble<Variant>; C++ is compiled automatically via externalNativeBuild
 build_aar() {
     local script_dir="$1"
     local build_type="$2"   # Debug | Release
-    local output_dir="$3"   # 可选，AAR 拷贝目标目录
-    local clean_build="$4"  # true = 清理缓存后重新编译
+    local output_dir="$3"   # Optional: AAR copy destination directory
+    local clean_build="$4"  # true = clean caches before rebuilding
 
     local android_dir="${script_dir}/src/platform/Android"
     local gradlew="${android_dir}/gradlew"
 
     if [[ ! -x "$gradlew" ]]; then
-        print_error "未找到可执行的 gradlew: $gradlew"
+        print_error "Executable gradlew not found: $gradlew"
         exit 1
     fi
 
@@ -74,13 +74,13 @@ build_aar() {
     fi
 
     if [[ "$clean_build" == true ]]; then
-        print_info "清理 Android 构建缓存..."
+        print_info "Cleaning Android build caches..."
         "${gradlew}" -p "${android_dir}" ":sdk:clean" --no-daemon
     fi
 
-    print_info "编译 AAR (variant=${variant})，C++ 将同步编译..."
+    print_info "Building AAR (variant=${variant}); C++ will be compiled in the same run..."
     "${gradlew}" -p "${android_dir}" ":sdk:assemble${variant}" --no-daemon
-    print_success "AAR 编译完成"
+    print_success "AAR build completed"
 
     local aar_dir="${script_dir}/build/android/sdk/outputs/aar"
     local aar_file
@@ -92,49 +92,49 @@ build_aar() {
     fi
 
     if [[ -n "$aar_file" ]]; then
-        print_success "AAR 产物: $aar_file"
+        print_success "AAR artifact: $aar_file"
         if [[ -n "$output_dir" ]]; then
             mkdir -p "$output_dir"
             cp "$aar_file" "$output_dir/"
-            print_success "已拷贝到: ${output_dir}/$(basename "$aar_file")"
+            print_success "Copied to: ${output_dir}/$(basename "$aar_file")"
         fi
     else
-        print_warning "未在 $aar_dir 找到 AAR 产物，请检查构建日志"
+        print_warning "No AAR artifact found in $aar_dir; check the build log"
     fi
 }
 
-# 检查生成 CMake Ninja 工程所需依赖（需要 ninja + ANDROID_NDK_ROOT）
+# Check dependencies required to generate the CMake Ninja project (needs ninja + ANDROID_NDK_ROOT)
 check_android_dependencies() {
     if ! command -v ninja &> /dev/null; then
-        print_error "未找到 ninja 命令，请先安装 Ninja"
+        print_error "ninja command not found; install Ninja first"
         exit 1
     fi
 
     if [[ -z "$ANDROID_NDK_ROOT" ]]; then
-        print_error "未设置 ANDROID_NDK_ROOT 环境变量"
-        print_error "请设置 Android NDK 路径，例如："
+        print_error "ANDROID_NDK_ROOT environment variable is not set"
+        print_error "Please set the Android NDK path, for example:"
         print_error "  export ANDROID_NDK_ROOT=/path/to/android-ndk"
         exit 1
     fi
 
-    print_success "Android 依赖检查通过"
+    print_success "Android dependency check passed"
 }
 
-# 检查编译 AAR 所需依赖（只需要 gradlew，NDK 由 Gradle/local.properties 管理）
+# Check dependencies required to build the AAR (only gradlew is needed; the NDK is managed by Gradle/local.properties)
 check_aar_dependencies() {
     local script_dir="$1"
     local android_dir="${script_dir}/src/platform/Android"
     local gradlew="${android_dir}/gradlew"
 
     if [[ ! -x "$gradlew" ]]; then
-        print_error "未找到可执行的 gradlew: $gradlew"
+        print_error "Executable gradlew not found: $gradlew"
         exit 1
     fi
 
-    print_success "AAR 编译依赖检查通过"
+    print_success "AAR build dependency check passed"
 }
 
-# 如果直接执行此脚本
+# When this script is executed directly
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     source "${SCRIPT_DIR}/scripts/build_utils.sh"
@@ -156,10 +156,10 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             --aar) BUILD_AAR=true; shift ;;
             --clean-build) CLEAN_BUILD=true; shift ;;
             --aar-output)
-                [[ -z "$2" ]] && { print_error "选项 $1 需要参数"; exit 1; }
+                [[ -z "$2" ]] && { print_error "Option $1 requires an argument"; exit 1; }
                 AAR_OUTPUT_DIR="$2"; shift 2 ;;
             -h|--help)
-                echo "用法: $(basename "$0") [-t Debug|Release] [--aar] [--aar-output <dir>] [--demo]"
+                echo "Usage: $(basename "$0") [-t Debug|Release] [--aar] [--aar-output <dir>] [--demo]"
                 exit 0 ;;
             *) shift ;;
         esac

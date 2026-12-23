@@ -1,12 +1,12 @@
 #!/bin/bash
-# iOS 平台构建配置脚本
+# iOS platform build configuration script
 
-# iOS 配置常量（用变量而非 readonly，避免 source 时重复声明报错）
+# iOS configuration constants (use variables instead of readonly to avoid redeclaration errors when sourced)
 IOS_DEPLOYMENT_TARGET="16.5"
 IOS_PLATFORM="OS64"
 IOS_ENABLE_BITCODE="FALSE"
 
-# 生成 iOS 项目
+# Generate the iOS project
 generate_ios_project() {
     local script_dir="$1"
     local build_type="$2"
@@ -14,18 +14,18 @@ generate_ios_project() {
     local disable_test="$4"
     local demo="$5"
     
-    print_info "生成 iOS Xcode 项目..."
+    print_info "Generating iOS Xcode project..."
     
     local output_dir="${script_dir}/cmake/build/${build_type}/iOS"
     local toolchain_file="${script_dir}/ios.toolchain.cmake"
     local fc_cache="${script_dir}/.fetchcontent_cache/iOS"
     
     if [[ ! -f "$toolchain_file" ]]; then
-        print_error "未找到 iOS 工具链文件: $toolchain_file"
+        print_error "iOS toolchain file not found: $toolchain_file"
         exit 1
     fi
     
-    # iOS 不支持运行可执行文件，强制禁用测试
+    # iOS cannot run executables; force tests off
     local cmake_options=$(build_cmake_options "$disable_http" true false)
     
     cmake -B "$output_dir" -G Xcode \
@@ -38,88 +38,88 @@ generate_ios_project() {
         -DFETCHCONTENT_BASE_DIR="$fc_cache" \
         $cmake_options
     
-    print_success "iOS 项目生成成功"
+    print_success "iOS project generated successfully"
     
     if [[ "$demo" == true ]]; then
         handle_ios_demo "$script_dir"
     else
-        print_success "iOS 项目生成成功: ${output_dir}/slark.xcodeproj"
+        print_success "iOS project generated: ${output_dir}/slark.xcodeproj"
     fi
 }
 
-# 处理 iOS Demo
+# Handle the iOS demo
 handle_ios_demo() {
     local script_dir="$1"
-    print_info "安装 iOS Demo 依赖..."
+    print_info "Installing iOS demo dependencies..."
     
     local demo_dir="${script_dir}/demo/iOS/demo"
-    [[ ! -d "$demo_dir" ]] && { print_warning "未找到 iOS Demo 目录: $demo_dir"; return; }
+    [[ ! -d "$demo_dir" ]] && { print_warning "iOS demo directory not found: $demo_dir"; return; }
     
     cd "$demo_dir"
     if command -v pod &> /dev/null; then
-        pod install --repo-update && print_success "CocoaPods 依赖安装成功" && open demo.xcworkspace \
-            || print_warning "CocoaPods 安装失败，请手动执行"
+        pod install --repo-update && print_success "CocoaPods dependencies installed successfully" && open demo.xcworkspace \
+            || print_warning "CocoaPods installation failed; please run it manually"
     else
-        print_warning "未找到 pod 命令，请手动安装 CocoaPods 依赖"
+        print_warning "pod command not found; please install CocoaPods dependencies manually"
     fi
 }
 
-# 检查 iOS 依赖
+# Check iOS dependencies
 check_ios_dependencies() {
     if ! command -v xcodebuild &> /dev/null; then
-        print_error "未找到 xcodebuild 命令，请在 macOS 上运行"
+        print_error "xcodebuild command not found; run this script on macOS"
         exit 1
     fi
-    print_success "iOS 依赖检查通过"
+    print_success "iOS dependency check passed"
 }
 
-# 检查编译 framework 所需依赖
+# Check dependencies required to build the framework
 check_framework_dependencies() {
     if ! command -v xcodebuild &> /dev/null; then
-        print_error "未找到 xcodebuild 命令，请在 macOS 上运行"
+        print_error "xcodebuild command not found; run this script on macOS"
         exit 1
     fi
-    print_success "iOS framework 编译依赖检查通过"
+    print_success "iOS framework build dependency check passed"
 }
 
-# 编译 framework（类似 Android 的 --aar）
+# Build the framework (similar to Android's --aar)
 build_framework() {
     local script_dir="$1"
     local build_type="$2"   # Debug | Release
-    local output_dir="$3"   # 可选，framework 拷贝目标目录
-    local clean_build="$4"  # true = 清理缓存后重新编译
+    local output_dir="$3"   # Optional: framework copy destination directory
+    local clean_build="$4"  # true = clean caches before rebuilding
 
-    print_info "编译 iOS framework (${build_type})..."
+    print_info "Building iOS framework (${build_type})..."
 
     local proj_dir="${script_dir}/cmake/build/${build_type}/iOS"
     local framework_name="slark.framework"
     local framework_path="${proj_dir}/${build_type}-iphoneos/${framework_name}"
 
     if [[ "$clean_build" == true ]]; then
-        print_info "清理 iOS 构建缓存: ${proj_dir}"
+        print_info "Cleaning iOS build caches: ${proj_dir}"
         rm -rf "${proj_dir}"
     fi
 
     # =========================================================================
-    # 第一步：预先构建支持多架构的 OpenSSL
+    # Step 1: Pre-build OpenSSL for multiple architectures
     # =========================================================================
     if [[ "$ENABLE_HTTPS" == "ON" ]]; then
-        print_info "预先构建支持多架构的 OpenSSL..."
+        print_info "Pre-building OpenSSL for multiple architectures..."
         build_openssl_multi_arch "$script_dir" "$build_type"
     fi
 
     # =========================================================================
-    # 第二步：生成 Xcode 项目（使用已构建好的 OpenSSL）
+    # Step 2: Generate the Xcode project (using the pre-built OpenSSL)
     # =========================================================================
-    # 每次都重新运行 cmake configure，cmake 本身是幂等的，只有变化时才会重新生成
-    print_info "Xcode 工程不存在，先生成工程..."
+    # Re-run cmake configure every time; cmake is idempotent and regenerates only on changes
+    print_info "Generating Xcode project..."
     generate_ios_project "$script_dir" "$build_type" false true false
 
-    # 获取可用的开发者证书/签名团队 ID
+    # Get the available developer certificate / signing team ID
     local code_sign_identity=""
     local development_team=""
     
-    # 尝试从环境变量读取
+    # Try reading from environment variables
     if [[ -n "$IOS_CODE_SIGN_IDENTITY" ]]; then
         code_sign_identity="CODE_SIGN_IDENTITY='${IOS_CODE_SIGN_IDENTITY}'"
     fi
@@ -128,8 +128,8 @@ build_framework() {
         development_team="DEVELOPMENT_TEAM='${IOS_DEVELOPMENT_TEAM}'"
     fi
 
-    # 编译真机版本（只编译 slark target，跳过 ZERO_CHECK）
-    print_info "编译真机版本 (iphoneos)..."
+    # Build the device version (only the slark target, skipping ZERO_CHECK)
+    print_info "Building device version (iphoneos)..."
     local openssl_iphoneos="${proj_dir}/deps/openssl/iphoneos"
     xcodebuild build \
         -project "${proj_dir}/slark.xcodeproj" \
@@ -147,8 +147,8 @@ build_framework() {
         HEADER_SEARCH_PATHS="\$(inherited) ${openssl_iphoneos}/include" \
         LIBRARY_SEARCH_PATHS="\$(inherited) ${openssl_iphoneos}/lib"
 
-    # 编译模拟器版本（只编译 slark target，跳过 ZERO_CHECK）
-    print_info "编译模拟器版本 (iphonesimulator)..."
+    # Build the simulator version (only the slark target, skipping ZERO_CHECK)
+    print_info "Building simulator version (iphonesimulator)..."
     local openssl_simulator="${proj_dir}/deps/openssl/iphonesimulator"
     xcodebuild build \
         -project "${proj_dir}/slark.xcodeproj" \
@@ -168,7 +168,7 @@ build_framework() {
         HEADER_SEARCH_PATHS="\$(inherited) ${openssl_simulator}/include" \
         LIBRARY_SEARCH_PATHS="\$(inherited) ${openssl_simulator}/lib"
 
-    # 创建 XCFramework
+    # Create the XCFramework
     local xcframework_output="${proj_dir}/${build_type}/${framework_name%.*}.xcframework"
     rm -rf "${xcframework_output}"
 
@@ -176,45 +176,45 @@ build_framework() {
     local simulator_framework="${proj_dir}/${build_type}-iphonesimulator/${framework_name}"
 
     if [[ ! -d "$iphoneos_framework" ]]; then
-        print_error "真机 framework 不存在: $iphoneos_framework"
+        print_error "Device framework not found: $iphoneos_framework"
         exit 1
     fi
 
     if [[ ! -d "$simulator_framework" ]]; then
-        print_error "模拟器 framework 不存在: $simulator_framework"
+        print_error "Simulator framework not found: $simulator_framework"
         exit 1
     fi
 
-    print_info "创建 XCFramework..."
+    print_info "Creating XCFramework..."
     xcodebuild -create-xcframework \
         -framework "$iphoneos_framework" \
         -framework "$simulator_framework" \
         -output "${xcframework_output}"
 
-    print_success "XCFramework 生成成功: ${xcframework_output}"
+    print_success "XCFramework created: ${xcframework_output}"
 
-    # 拷贝到指定目录
+    # Copy to the destination directory
     if [[ -n "$output_dir" ]]; then
         mkdir -p "$output_dir"
         cp -R "${xcframework_output}" "$output_dir/"
-        print_success "已拷贝到: ${output_dir}/$(basename "${xcframework_output}")"
+        print_success "Copied to: ${output_dir}/$(basename "${xcframework_output}")"
     fi
 
-    # 同时拷贝单独的 framework（方便只需要真机版本的场景）
+    # Also copy the individual frameworks (useful when only the device version is needed)
     if [[ -n "$output_dir" ]]; then
         mkdir -p "${output_dir}/iphoneos"
         mkdir -p "${output_dir}/iphonesimulator"
         cp -R "$iphoneos_framework" "${output_dir}/iphoneos/"
         cp -R "$simulator_framework" "${output_dir}/iphonesimulator/"
-        print_success "真机 framework 已拷贝到: ${output_dir}/iphoneos/"
-        print_success "模拟器 framework 已拷贝到: ${output_dir}/iphonesimulator/"
+        print_success "Device framework copied to: ${output_dir}/iphoneos/"
+        print_success "Simulator framework copied to: ${output_dir}/iphonesimulator/"
     fi
 }
 
-# 构建支持多架构的 OpenSSL（真机 + 模拟器）
-# 由于真机 arm64 和模拟器 arm64 架构名相同但二进制不兼容，
-# 真机（arm64）和模拟器（x86_64 + arm64 fat）分别构建，
-# 模拟器两个架构最终通过 lipo 合并为 fat library
+# Build OpenSSL for multiple architectures (device + simulator)
+# Device arm64 and simulator arm64 share the same architecture name but are binary-incompatible,
+# so the device (arm64) and simulator (x86_64 + arm64 fat) builds are done separately,
+# and the two simulator architectures are finally merged into a fat library with lipo
 build_openssl_multi_arch() {
     local script_dir="$1"
     local build_type="$2"
@@ -223,18 +223,18 @@ build_openssl_multi_arch() {
     local openssl_src_dir="${script_dir}/.fetchcontent_cache/openssl/openssl-${openssl_version}"
     local openssl_base_dir="${script_dir}/cmake/build/${build_type}/iOS/deps/openssl"
     
-    # 检查最终合并后的 fat library 是否已存在
+    # Check whether the final merged fat library already exists
     if [[ -f "${openssl_base_dir}/iphoneos/lib/libssl.a" && \
           -f "${openssl_base_dir}/iphonesimulator/lib/libssl.a" ]]; then
-        print_success "OpenSSL 多平台库已存在（iphoneos + iphonesimulator fat）"
+        print_success "OpenSSL multi-platform libraries already exist (iphoneos + iphonesimulator fat)"
         return 0
     fi
     
-    print_info "构建 OpenSSL 多平台版本..."
+    print_info "Building OpenSSL for multiple platforms..."
     
-    # 确保源码已下载
+    # Ensure the source has been downloaded
     if [[ ! -d "$openssl_src_dir" ]]; then
-        print_info "下载 OpenSSL 源码..."
+        print_info "Downloading OpenSSL source..."
         mkdir -p "$(dirname "$openssl_src_dir")"
         local openssl_url="https://github.com/openssl/openssl/releases/download/openssl-${openssl_version}/openssl-${openssl_version}.tar.gz"
         curl -L -o "${script_dir}/.fetchcontent_cache/openssl.tar.gz" "$openssl_url"
@@ -243,7 +243,7 @@ build_openssl_multi_arch() {
     fi
     
     if [[ ! -d "$openssl_src_dir" ]]; then
-        print_error "OpenSSL 源码下载失败"
+        print_error "Failed to download OpenSSL source"
         exit 1
     fi
     
@@ -251,8 +251,8 @@ build_openssl_multi_arch() {
     local ncpu
     ncpu=$(sysctl -n hw.ncpu)
 
-    # 构建单个架构的 OpenSSL，安装到临时目录
-    # 参数：arch openssl_target sdk_type install_dir
+    # Build OpenSSL for a single architecture and install it to a temporary directory
+    # Parameters: arch openssl_target sdk_type install_dir
     build_openssl_arch() {
         local arch="$1"
         local openssl_target="$2"
@@ -260,11 +260,11 @@ build_openssl_multi_arch() {
         local install_dir="$4"
 
         if [[ -f "${install_dir}/lib/libssl.a" ]]; then
-            print_info "OpenSSL ${arch}/${sdk_type} 已存在，跳过"
+            print_info "OpenSSL ${arch}/${sdk_type} already exists, skipping"
             return 0
         fi
 
-        print_info "构建 OpenSSL ${arch} (${sdk_type})..."
+        print_info "Building OpenSSL ${arch} (${sdk_type})..."
 
         local build_dir="${openssl_base_dir}/build-${sdk_type}-${arch}"
         rm -rf "$build_dir"
@@ -286,11 +286,11 @@ build_openssl_multi_arch() {
         local ios_config="${build_dir}/Configurations/15-ios.conf"
 
         if [[ ! -f "$ios_config" ]]; then
-            print_error "OpenSSL iOS 配置不存在: $ios_config"
+            print_error "OpenSSL iOS configuration not found: $ios_config"
             exit 1
         fi
         if ! grep -q -- '-mios-version-min=7\.0\.0' "$ios_config"; then
-            print_error "未找到 OpenSSL 3.0.13 的旧 iOS 部署参数: $ios_config"
+            print_error "Legacy iOS deployment flag not found in OpenSSL 3.0.13 configuration: $ios_config"
             exit 1
         fi
         perl -0pi -e 's/ -mios-version-min=7\.0\.0//g' "$ios_config"
@@ -305,7 +305,7 @@ build_openssl_multi_arch() {
         make -j"$ncpu" build_libs || { print_error "OpenSSL build failed: ${arch}/${sdk_type}"; exit 1; }
         make install_dev          || { print_error "OpenSSL install failed: ${arch}/${sdk_type}"; exit 1; }
 
-        # 用 libtool 重新打包为 Apple 格式静态库
+        # Repack as Apple-format static libraries with libtool
         for lib in ssl crypto; do
             local lib_path="${install_dir}/lib/lib${lib}.a"
             if [[ -f "$lib_path" ]]; then
@@ -318,22 +318,22 @@ build_openssl_multi_arch() {
         popd > /dev/null
     }
 
-    # 构建真机（arm64 only）
+    # Build the device version (arm64 only)
     build_openssl_arch "arm64" "ios64-xcrun" "iphoneos" "${openssl_base_dir}/iphoneos"
 
-    # 构建模拟器：x86_64 必须构建；Apple Silicon Mac 上额外构建 arm64 模拟器，最后 lipo 合并
+    # Build the simulator version: x86_64 is mandatory; on Apple Silicon Macs, also build arm64 simulator and merge with lipo
     local sim_dir="${openssl_base_dir}/iphonesimulator"
 
     if [[ -f "${sim_dir}/lib/libssl.a" ]]; then
-        print_info "OpenSSL iphonesimulator fat library 已存在，跳过"
+        print_info "OpenSSL iphonesimulator fat library already exists, skipping"
     else
         build_openssl_arch "x86_64" "iossimulator-xcrun" "iphonesimulator" "${openssl_base_dir}/iphonesimulator-x86_64"
 
         if [[ "$(uname -m)" == "arm64" ]]; then
             build_openssl_arch "arm64" "iossimulator-xcrun" "iphonesimulator" "${openssl_base_dir}/iphonesimulator-arm64"
 
-            # lipo 合并 x86_64 + arm64 为模拟器 fat library
-            print_info "合并模拟器 fat library (x86_64 + arm64)..."
+            # Merge x86_64 + arm64 into a simulator fat library with lipo
+            print_info "Merging simulator fat library (x86_64 + arm64)..."
             mkdir -p "${sim_dir}/lib" "${sim_dir}/include"
             cp -R "${openssl_base_dir}/iphonesimulator-x86_64/include/" "${sim_dir}/include/"
             for lib in ssl crypto; do
@@ -341,20 +341,20 @@ build_openssl_multi_arch() {
                     "${openssl_base_dir}/iphonesimulator-x86_64/lib/lib${lib}.a" \
                     "${openssl_base_dir}/iphonesimulator-arm64/lib/lib${lib}.a" \
                     -output "${sim_dir}/lib/lib${lib}.a" \
-                    || { print_error "lipo 合并 lib${lib}.a 失败"; exit 1; }
+                    || { print_error "lipo failed to merge lib${lib}.a"; exit 1; }
             done
         else
-            # Intel Mac：直接将 x86_64 结果作为模拟器库
+            # Intel Mac: use the x86_64 result directly as the simulator library
             cp -R "${openssl_base_dir}/iphonesimulator-x86_64/" "${sim_dir}/"
         fi
     fi
 
-    print_success "OpenSSL 多平台库构建完成:"
-    print_info "  真机:   $(lipo -info "${openssl_base_dir}/iphoneos/lib/libssl.a" 2>/dev/null)"
-    print_info "  模拟器: $(lipo -info "${sim_dir}/lib/libssl.a" 2>/dev/null)"
+    print_success "OpenSSL multi-platform libraries built:"
+    print_info "  Device:    $(lipo -info "${openssl_base_dir}/iphoneos/lib/libssl.a" 2>/dev/null)"
+    print_info "  Simulator: $(lipo -info "${sim_dir}/lib/libssl.a" 2>/dev/null)"
 }
 
-# 如果直接执行此脚本
+# When this script is executed directly
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     source "${SCRIPT_DIR}/scripts/build_utils.sh"
@@ -376,10 +376,10 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             --framework) BUILD_FRAMEWORK=true; shift ;;
             --clean-build) CLEAN_BUILD=true; shift ;;
             --framework-output)
-                [[ -z "$2" ]] && { print_error "选项 $1 需要参数"; exit 1; }
+                [[ -z "$2" ]] && { print_error "Option $1 requires an argument"; exit 1; }
                 FRAMEWORK_OUTPUT_DIR="$2"; shift 2 ;;
             -h|--help)
-                echo "用法: $(basename "$0") [-t Debug|Release] [--framework] [--framework-output <dir>] [--demo]"
+                echo "Usage: $(basename "$0") [-t Debug|Release] [--framework] [--framework-output <dir>] [--demo]"
                 exit 0 ;;
             *) shift ;;
         esac

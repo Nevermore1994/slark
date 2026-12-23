@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# 项目路径自动发现
+# Project path auto-discovery
 # ---------------------------------------------------------------------------
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
@@ -65,7 +65,7 @@ DEFAULT_IOS_HEADER = (
 )
 
 # ---------------------------------------------------------------------------
-# 数据模型
+# Data model
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -77,7 +77,7 @@ class EnumDef:
 
 
 # ---------------------------------------------------------------------------
-# C++ PlayerTypes.h 解析
+# C++ PlayerTypes.h parsing
 # ---------------------------------------------------------------------------
 
 ENUM_PATTERN = re.compile(
@@ -129,7 +129,7 @@ def parse_cpp_enums(header_path: Path) -> dict[str, EnumDef]:
 
 
 # ---------------------------------------------------------------------------
-# Kotlin 生成
+# Kotlin generation
 # ---------------------------------------------------------------------------
 
 KOTLIN_FILE_HEADER = """\
@@ -184,7 +184,7 @@ def generate_kotlin_enum(enum_def: EnumDef, class_name: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# C++ PlayerStateNames.h 生成
+# C++ PlayerStateNames.h generation
 # ---------------------------------------------------------------------------
 
 CPP_HEADER_TEMPLATE = """\
@@ -259,19 +259,19 @@ def generate_cpp_names_header(enums: dict[str, EnumDef]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# iOS NS_ENUM 生成
+# iOS NS_ENUM generation
 # ---------------------------------------------------------------------------
 
-# 注释行在 Error.h body 中的正则：匹配 "// General errors(0 - 99)" 这类行
+# Regex for comment lines in the Error.h body: matches lines like "// General errors(0 - 99)"
 ERROR_COMMENT_PATTERN = re.compile(r"^\s*//.*$")
 
 
 def generate_ios_enum(enum_def: EnumDef, ios_class_name: str | None = None) -> str:
     """Generate iOS NS_ENUM definition."""
     value_lines: list[str] = []
-    # ios_class_name 优先，否则用 Slark{enum_name}
+    # Prefer ios_class_name, otherwise use Slark{enum_name}
     type_name = ios_class_name if ios_class_name else f"Slark{enum_def.name}"
-    prefix = type_name  # 枚举值前缀与类型名一致
+    prefix = type_name  # The enum value prefix matches the type name
 
     for v in enum_def.values:
         if v in enum_def.explicit_values:
@@ -288,7 +288,7 @@ def generate_ios_error_enum(enum_def: EnumDef, header_text: str) -> str:
     type_name = "SlarkPlayerErrorCode"
     prefix = type_name
 
-    # 从 Error.h 原文中提取注释行与枚举值的顺序关系
+    # Extract the ordering of comment lines and enum values from the Error.h source
     body_match = re.search(r"enum\s+class\s+Error[^{]*\{([^}]*)\}", header_text, re.MULTILINE)
     if not body_match:
         return generate_ios_enum(enum_def, type_name)
@@ -302,11 +302,11 @@ def generate_ios_error_enum(enum_def: EnumDef, header_text: str) -> str:
         stripped = raw_line.strip()
         if not stripped:
             continue
-        # 注释行直接保留
+        # Keep comment lines as-is
         if stripped.startswith("//"):
             value_lines.append(f"    {stripped}")
             continue
-        # 枚举值行
+        # Enum value line
         entry = stripped.rstrip(",")
         if "=" in entry:
             name, val_str = entry.split("=", 1)
@@ -328,7 +328,7 @@ def generate_ios_error_enum(enum_def: EnumDef, header_text: str) -> str:
     return f"typedef NS_ENUM(NSUInteger, {type_name}) {{\n{values_str}\n}};"
 
 
-# 用于在 SlarkPlayer.h 中定位并替换 SlarkPlayerErrorCode NS_ENUM 块
+# Locates and replaces the SlarkPlayerErrorCode NS_ENUM block in SlarkPlayer.h
 IOS_ERROR_ENUM_PATTERN = re.compile(
     r"typedef NS_ENUM\(NSUInteger, SlarkPlayerErrorCode\)\s*\{[^}]*\};",
     re.MULTILINE,
@@ -348,7 +348,7 @@ def update_ios_header(ios_path: Path, new_enum_block: str) -> bool:
     return True
 
 # ---------------------------------------------------------------------------
-# Kotlin 文件名映射
+# Kotlin file name mapping
 # ---------------------------------------------------------------------------
 
 KOTLIN_CLASS_MAP = {
@@ -356,14 +356,14 @@ KOTLIN_CLASS_MAP = {
     "PlayerEvent": "SlarkPlayerEvent",
 }
 
-# Error.h 中的枚举 → Kotlin 类名映射
+# Error.h enum → Kotlin class name mapping
 ERROR_KOTLIN_CLASS_MAP = {
     "Error": "SlarkPlayerErrorCode",
 }
 
 
 # ---------------------------------------------------------------------------
-# 主流程
+# Main flow
 # ---------------------------------------------------------------------------
 
 def write_if_changed(content: str, path: Path) -> bool:

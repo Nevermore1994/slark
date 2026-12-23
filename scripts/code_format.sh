@@ -1,12 +1,12 @@
 #!/bin/bash
 # =============================================================================
 # Slark Code Format Script
-# 代码格式检查（clang-format + ktlint）
+# Code format check (clang-format + ktlint)
 # =============================================================================
 
 set -e
 
-# 设置默认 TERM 环境变量（CI 环境可能没有设置）
+# Set a default TERM environment variable (CI environments may not set it)
 if [ -z "${TERM}" ]; then
     export TERM="dumb"
 fi
@@ -14,7 +14,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "${SCRIPT_DIR}")"
 
-# 自动查找可用的 clang-format（优先使用环境变量，其次按版本从新到旧查找）
+# Auto-detect an available clang-format (prefer the environment variable, then search by version from newest to oldest)
 if [ -z "${CLANG_FORMAT}" ]; then
     for candidate in clang-format clang-format-19 clang-format-18 clang-format-17 clang-format-16; do
         if command -v "${candidate}" &>/dev/null; then
@@ -25,15 +25,15 @@ if [ -z "${CLANG_FORMAT}" ]; then
 fi
 CLANG_FORMAT="${CLANG_FORMAT:-clang-format}"
 
-# 自动查找可用的 ktlint
+# Auto-detect an available ktlint
 KTLINT="${KTLINT:-ktlint}"
 
-# 默认配置
+# Default configuration
 FIX_FORMAT="${FIX_FORMAT:-OFF}"
 VERBOSE="${VERBOSE:-ON}"
 SHOW_FULL_PATH="${SHOW_FULL_PATH:-OFF}"
 
-# 源代码目录
+# Source code directories
 SOURCE_DIRS=(
     "${PROJECT_DIR}/src"
     "${PROJECT_DIR}/test"
@@ -41,7 +41,7 @@ SOURCE_DIRS=(
     "${PROJECT_DIR}/internal"
 )
 
-# 排除的目录模式
+# Excluded directory patterns
 EXCLUDE_PATTERNS=(
     "*/thirdParty/*"
     "*/build/*"
@@ -52,7 +52,7 @@ EXCLUDE_PATTERNS=(
     "*/cmake/build/*"
 )
 
-# 颜色输出
+# Colored output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -75,7 +75,7 @@ print_detail() {
     echo -e "${BLUE}[DETAIL]${NC} $1"
 }
 
-# 格式化文件路径输出
+# Format the displayed file path
 format_file_path() {
     local file="$1"
     if [ "${SHOW_FULL_PATH}" = "ON" ]; then
@@ -89,30 +89,30 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [options]
 
-Slark Code Format Script - 代码格式检查
+Slark Code Format Script - Code format check
 
 Options:
-  --fix              自动修复代码风格问题
-  --verbose          详细输出
-  --brief            简要输出（仅显示失败文件，默认）
-  --short-path       显示短路径（仅文件名+目录，默认）
-  --full-path        显示完整路径
-  --help             显示帮助信息
+  --fix              Auto-fix code style issues
+  --verbose          Verbose output
+  --brief            Brief output (failed files only, default)
+  --short-path       Show short paths (file name + directory only, default)
+  --full-path        Show full paths
+  --help             Show help information
 
 Examples:
-  # 检查代码风格
+  # Check code style
   $(basename "$0")
 
-  # 自动修复代码风格问题
+  # Auto-fix code style issues
   $(basename "$0") --fix
 
-  # 简要输出
+  # Brief output
   $(basename "$0") --brief
 EOF
     exit 0
 }
 
-# 解析命令行参数
+# Parse command-line arguments
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --fix)
@@ -145,7 +145,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# 收集源文件（结果存入全局数组 SOURCE_FILES）
+# Collect source files (results stored in the global array SOURCE_FILES)
 SOURCE_FILES=()
 collect_source_files() {
     SOURCE_FILES=()
@@ -168,7 +168,7 @@ collect_source_files() {
     done
 }
 
-# 检查 clang-format 是否可用
+# Check whether clang-format is available
 check_clang_format() {
     if [ ! -x "${CLANG_FORMAT}" ]; then
         print_error "clang-format not found. Please install clang-format (e.g. brew install clang-format or apt install clang-format)."
@@ -177,7 +177,7 @@ check_clang_format() {
     print_info "Using clang-format: ${CLANG_FORMAT} ($(${CLANG_FORMAT} --version | head -1))"
 }
 
-# 代码风格检查
+# Code style check
 run_format_check() {
     check_clang_format
     collect_source_files
@@ -188,7 +188,7 @@ run_format_check() {
         return 0
     fi
 
-    # --fix 模式：先批量格式化，再验证
+    # --fix mode: format in bulk first, then verify
     if [ "${FIX_FORMAT}" = "ON" ]; then
         print_info "========================================"
         print_info "Fixing code format (${#files[@]} files)..."
@@ -202,7 +202,7 @@ run_format_check() {
         echo ""
     fi
 
-    # 统一用 check 模式验证
+    # Always verify using check mode
     local format_issues=()
     for file in "${files[@]}"; do
         local file_path=$(format_file_path "${file}")
@@ -220,7 +220,7 @@ run_format_check() {
     done
     rm -f /tmp/clang_format_err_$$
 
-    # 输出汇总
+    # Print summary
     echo ""
     print_info "========================================"
     print_info "Code Format Summary:"
@@ -245,7 +245,7 @@ run_format_check() {
     fi
 }
 
-# Kotlin 代码风格检查（ktlint）
+# Kotlin code style check (ktlint)
 run_ktlint_check() {
     if ! command -v "${KTLINT}" &>/dev/null; then
         print_warn "ktlint not found, skipping Kotlin format check."
@@ -253,7 +253,7 @@ run_ktlint_check() {
         return 0
     fi
 
-    # 收集存在 .kt 文件的目录
+    # Collect directories that contain .kt files
     local kt_dirs=()
     for dir in "${SOURCE_DIRS[@]}"; do
         if [ -d "${dir}" ]; then
@@ -302,7 +302,7 @@ run_ktlint_check() {
     return 0
 }
 
-# 主函数
+# Main function
 main() {
     echo "=========================================="
     echo -e "${BLUE}Slark Code Format${NC}"
