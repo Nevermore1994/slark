@@ -163,17 +163,12 @@ cd slark
 测试：
 
 ```bash
-# host 单测
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-
-# 模拟器集成测试（iOS 默认用 iPhone 17 Pro；Android 需要先起一个在线模拟器）
-./scripts/run_integration_test.sh ios
-./scripts/run_integration_test.sh android
 ```
 
-CI（`.github/workflows/cmake.yml`）会编 iOS 真机和模拟器两个目标，在同一个 macOS runner 上接着跑模拟器集成测试和 host 单测；Android 编 arm64-v8a，并在 x86_64 模拟器上跑 instrumentation 测试。
+CI（`.github/workflows/cmake.yml`）现在只跑三个 job：iOS Build（真机和模拟器两个目标）、Android Build（arm64-v8a）和 Host Unit Tests。
 
 ## 示例项目
 

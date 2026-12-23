@@ -161,17 +161,12 @@ cd slark
 Tests:
 
 ```bash
-# host unit tests
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-
-# simulator integration tests (iOS defaults to iPhone 17 Pro; Android needs an online emulator)
-./scripts/run_integration_test.sh ios
-./scripts/run_integration_test.sh android
 ```
 
-CI (`.github/workflows/cmake.yml`) builds the iOS device and simulator targets, runs the simulator integration tests and the host unit tests on the same macOS runner, builds Android arm64-v8a, and runs the Android instrumentation tests on an x86_64 emulator.
+CI (`.github/workflows/cmake.yml`) runs three jobs: iOS Build (device and simulator targets), Android Build (arm64-v8a) and Host Unit Tests.
 
 ## Demo projects
 
