@@ -53,7 +53,7 @@ class TimerManager final : public NonCopyMovable {
     struct LoopTaskWrapper {
         TimerTask task;
 
-        void operator()() const {
+        void operator()() {
             if (task) {
                 task();
             }
