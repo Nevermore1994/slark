@@ -57,8 +57,10 @@ class MockHttpServer {
         if (listenFd_ < 0) {
             return false;
         }
+#if defined(SO_NOSIGPIPE)
         int noSigpipe = 1;
         ::setsockopt(listenFd_, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, sizeof(noSigpipe));
+#endif
         int reuse = 1;
         ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
         sockaddr_in addr{};
@@ -109,7 +111,11 @@ class MockHttpServer {
     static void sendAll(int fd, const char* data, size_t size) {
         size_t sent = 0;
         while (sent < size) {
+#if defined(MSG_NOSIGNAL)
+            auto n = ::send(fd, data + sent, size - sent, MSG_NOSIGNAL);
+#else
             auto n = ::send(fd, data + sent, size - sent, 0);
+#endif
             if (n <= 0) {
                 break;
             }
@@ -153,8 +159,10 @@ class MockHttpServer {
     }
 
     void handleConnection(int fd) {
+#if defined(SO_NOSIGPIPE)
         int noSigpipe = 1;
         ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, sizeof(noSigpipe));
+#endif
         std::string request;
         char buf[1024];
         while (true) {
@@ -272,8 +280,10 @@ class StallingHttpServer {
         if (listenFd_ < 0) {
             return false;
         }
+#if defined(SO_NOSIGPIPE)
         int noSigpipe = 1;
         ::setsockopt(listenFd_, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, sizeof(noSigpipe));
+#endif
         int reuse = 1;
         ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
         sockaddr_in addr{};
@@ -329,8 +339,10 @@ class StallingHttpServer {
         if (fd < 0) {
             return;
         }
+#if defined(SO_NOSIGPIPE)
         int noSigpipe = 1;
         ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, sizeof(noSigpipe));
+#endif
         std::string request;
         char buf[1024];
         while (request.find("\r\n\r\n") == std::string::npos) {
@@ -349,7 +361,11 @@ class StallingHttpServer {
                                "\r\nConnection: close\r\n\r\n" + std::string(sentBodySize_, 'x');
         size_t sent = 0;
         while (sent < response.size()) {
+#if defined(MSG_NOSIGNAL)
+            auto n = ::send(fd, response.data() + sent, response.size() - sent, MSG_NOSIGNAL);
+#else
             auto n = ::send(fd, response.data() + sent, response.size() - sent, 0);
+#endif
             if (n <= 0) {
                 break;
             }

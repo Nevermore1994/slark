@@ -38,8 +38,10 @@ class MockHlsServer {
         if (listenFd_ < 0) {
             return false;
         }
+#if defined(SO_NOSIGPIPE)
         int noSigpipe = 1;
         ::setsockopt(listenFd_, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, sizeof(noSigpipe));
+#endif
         int reuse = 1;
         ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
         sockaddr_in addr{};
@@ -149,7 +151,11 @@ class MockHlsServer {
     static void sendAll(int fd, const char* data, size_t size) {
         size_t sent = 0;
         while (sent < size) {
+#if defined(MSG_NOSIGNAL)
+            auto n = ::send(fd, data + sent, size - sent, MSG_NOSIGNAL);
+#else
             auto n = ::send(fd, data + sent, size - sent, 0);
+#endif
             if (n <= 0) {
                 break;
             }
@@ -207,8 +213,10 @@ class MockHlsServer {
     }
 
     void handleConnection(int fd) {
+#if defined(SO_NOSIGPIPE)
         int noSigpipe = 1;
         ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe, sizeof(noSigpipe));
+#endif
         timeval receiveTimeout{0, 100000};
         ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout, sizeof(receiveTimeout));
 
