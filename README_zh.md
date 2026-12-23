@@ -11,6 +11,18 @@
 
 Slark 是一个用 C++23 写的视频播放器，目前跑在 iOS 和 Android 上。解封装、音画同步、播放控制都在这个库里，解码交给系统（iOS 用 VideoToolbox，Android 用 MediaCodec）。第三方依赖只有一个 OpenSSL，而且只在用 HTTPS 时才需要。
 
+## 功能
+
+- 播放源：本地文件、HTTP/HTTPS 渐进式播放（MP4）、HLS（`.m3u8`，VOD，TS 分片，master playlist 多码率可选）
+- 封装格式：MP4/MOV（H.264 + AAC）、WAV（PCM）、HLS 里的 MPEG-TS
+- 解码：走系统硬解，视频 H.264、音频 AAC（iOS 用 VideoToolbox / AudioToolbox，Android 用 MediaCodec），WAV 的 PCM 不用解码
+- 播放控制：prepare / play / pause，stop（iOS）和 release；精确和快速 seek；音量与静音；循环；播放时间区间（timeRange）；Android 侧有前后台切换回调
+- 音画同步：按系统时钟同步，落后时每个 vsync 最多丢若干帧追进度
+- 渲染：iOS 用 Metal 或 OpenGL ES，可在播放中切换；Android 用 OpenGL ES 输出到 SurfaceView / TextureView；两端都支持旋转，Android 还能设置渲染尺寸
+- 状态与事件：PlayerState 和进度回调；事件 FirstFrameRendered / SeekDone / PlayEnd / UpdateCacheTime / OnError
+- 其他：日志配置、调试快照、性能上报
+- 构建开关：`-DENABLE_HTTPS=OFF` 只关 HTTPS，`-DDISABLE_HTTP=ON` 关掉整个 HTTP 模块
+
 ## 支持平台
 
 ### iOS

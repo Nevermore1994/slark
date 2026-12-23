@@ -11,6 +11,18 @@
 
 Slark is a video player for iOS and Android written in C++23. Demuxing, A/V sync and playback control live in the library; decoding is done by the platform (VideoToolbox on iOS, MediaCodec on Android). The only third-party dependency is OpenSSL, and only for HTTPS.
 
+## Features
+
+- Sources: local files, HTTP/HTTPS progressive MP4, HLS (`.m3u8` VOD, TS segments, master playlists with variants)
+- Containers: MP4/MOV (H.264 + AAC), WAV (PCM), MPEG-TS inside HLS
+- Decoding: system hardware decoders for H.264 and AAC (VideoToolbox / AudioToolbox on iOS, MediaCodec on Android); WAV PCM needs no decoding
+- Playback: prepare / play / pause, stop (iOS) and release; accurate and fast seek; volume and mute; loop; playback time range; Android gets a foreground/background switch
+- A/V sync: system clock based, drops late frames up to a cap per vsync
+- Rendering: Metal or OpenGL ES on iOS, switchable while playing; OpenGL ES on Android via SurfaceView or TextureView; rotation on both, render size on Android
+- State and events: PlayerState and progress callbacks, plus FirstFrameRendered / SeekDone / PlayEnd / UpdateCacheTime / OnError
+- Extras: log configuration, debug snapshot, perf reporting
+- Build switches: `-DENABLE_HTTPS=OFF` drops HTTPS, `-DDISABLE_HTTP=ON` drops the whole HTTP module
+
 ## Supported platforms
 
 ### iOS
