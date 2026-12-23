@@ -51,11 +51,11 @@ Expected<void> FileBase::seek(int64_t offset) noexcept {
 }
 
 uint64_t FileBase::tell() const noexcept {
-    fpos_t pos = 0;
-    if (file_ && (fgetpos(file_.get(), &pos) == 0)) {
-        return static_cast<uint64_t>(pos);
+    if (!file_) {
+        return 0;
     }
-    return 0;
+    const auto pos = ftello(file_.get());
+    return pos < 0 ? 0 : static_cast<uint64_t>(pos);
 }
 
 uint64_t FileBase::fileSize() const noexcept {
