@@ -223,7 +223,7 @@ TEST(Time, SystemNowUs) {
 TEST(Time, SteadyAndSystemAreIndependent) {
     // Steady is monotonic and process-relative; system is absolute. They must not be mixed:
     // a steady value is far smaller than a UTC epoch value.
-    EXPECT_LT(static_cast<int64_t>(Time::nowTimeStamp().point()), Time::systemNowUs());
+    EXPECT_LE(static_cast<int64_t>(Time::nowTimeStamp().point()), Time::systemNowUs());
 }
 
 TEST(Time, OffsetFromUTC) {

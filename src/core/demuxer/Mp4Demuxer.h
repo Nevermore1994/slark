@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <optional>
 #include <ranges>
+#include <stack>
 #include <vector>
 
 #include "IDemuxer.h"

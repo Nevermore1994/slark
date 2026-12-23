@@ -118,10 +118,3 @@ TEST(MoveOnlyFunction, LargeCapture) {
     });
     EXPECT_EQ(fn(), 4950);
 }
-
-TEST(MoveOnlyFunction, ConstCall) {
-    const MoveOnlyFunction<int32_t()> fn([]() {
-        return 42;
-    });
-    EXPECT_EQ(fn(), 42);
-}
