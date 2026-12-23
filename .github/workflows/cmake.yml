@@ -18,17 +18,6 @@ jobs:
     name: iOS Build
     runs-on: macos-latest
     timeout-minutes: 90
-    
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            platform: OS64
-            target: iphoneos
-          - arch: arm64
-            platform: SIMULATORARM64
-            target: iphonesimulator
 
     steps:
       - name: Checkout repository
@@ -43,51 +32,78 @@ jobs:
           path: .cache/openssl
           key: openssl-source-${{ env.OPENSSL_VERSION }}
 
-      - name: Cache OpenSSL build for iOS
-        id: cache-openssl-build
+      - name: Cache OpenSSL build for iOS device
         uses: actions/cache@v4
         with:
-          path: build-ios-${{ matrix.arch }}/deps/openssl
-          key: openssl-ios-${{ matrix.target }}-${{ matrix.arch }}-${{ env.OPENSSL_VERSION }}-${{ hashFiles('cmake/OpenSSL.cmake') }}
+          path: build-ios-iphoneos/deps/openssl
+          key: openssl-ios-iphoneos-arm64-${{ env.OPENSSL_VERSION }}-${{ hashFiles('cmake/OpenSSL.cmake') }}
+
+      - name: Cache OpenSSL build for iOS simulator
+        uses: actions/cache@v4
+        with:
+          path: build-ios-iphonesimulator/deps/openssl
+          key: openssl-ios-iphonesimulator-arm64-${{ env.OPENSSL_VERSION }}-${{ hashFiles('cmake/OpenSSL.cmake') }}
 
       - name: Verify iOS toolchain
         run: test -f ios.toolchain.cmake
 
-      - name: Configure CMake for iOS
+      - name: Build iOS device
         run: |
-          cmake -B build-ios-${{ matrix.arch }} \
+          cmake -B build-ios-iphoneos \
             -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
             -DCMAKE_SYSTEM_NAME=iOS \
-            -DPLATFORM=${{ matrix.platform }} \
+            -DPLATFORM=OS64 \
             -DDEPLOYMENT_TARGET=16.5 \
             -DENABLE_BITCODE=OFF \
             -DENABLE_ARC=ON \
             -DENABLE_VISIBILITY=OFF \
             -DBUILD_PLATFORM=iOS \
             -DCMAKE_TOOLCHAIN_FILE=ios.toolchain.cmake
+          cmake --build build-ios-iphoneos --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
 
-      - name: Build for iOS
-        run: cmake --build build-ios-${{ matrix.arch }} --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
+      - name: Build iOS simulator
+        run: |
+          cmake -B build-ios-iphonesimulator \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DPLATFORM=SIMULATORARM64 \
+            -DDEPLOYMENT_TARGET=16.5 \
+            -DENABLE_BITCODE=OFF \
+            -DENABLE_ARC=ON \
+            -DENABLE_VISIBILITY=OFF \
+            -DBUILD_PLATFORM=iOS \
+            -DCMAKE_TOOLCHAIN_FILE=ios.toolchain.cmake
+          cmake --build build-ios-iphonesimulator --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
 
       - name: Create Xcode project (optional)
-        if: matrix.arch == 'arm64'
         run: |
           cmake -B xcode-project \
             -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS \
-            -DPLATFORM=${{ matrix.platform }} \
+            -DPLATFORM=OS64 \
             -DDEPLOYMENT_TARGET=16.5 \
             -DBUILD_PLATFORM=iOS \
             -DCMAKE_TOOLCHAIN_FILE=ios.toolchain.cmake
 
-      - name: Upload iOS build artifacts
+      - name: Upload iOS device build
         uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: ios-${{ matrix.target }}-${{ matrix.arch }}-build
+          name: ios-iphoneos-arm64-build
           path: |
-            build-ios-${{ matrix.arch }}/slark.framework
-            build-ios-${{ matrix.arch }}/${{ env.BUILD_TYPE }}-${{ matrix.target }}/slark.framework
+            build-ios-iphoneos/slark.framework
+            build-ios-iphoneos/${{ env.BUILD_TYPE }}-iphoneos/slark.framework
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload iOS simulator build
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ios-iphonesimulator-arm64-build
+          path: |
+            build-ios-iphonesimulator/slark.framework
+            build-ios-iphonesimulator/${{ env.BUILD_TYPE }}-iphonesimulator/slark.framework
           if-no-files-found: error
           retention-days: 7
 
@@ -191,24 +207,6 @@ jobs:
       - name: Run iOS simulator tests
         run: ./scripts/run_integration_test.sh ios
 
-      - name: Configure host unit tests
-        if: ${{ !cancelled() }}
-        run: |
-          cmake -B build-host \
-            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
-            -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++
-
-      - name: Build host unit tests
-        if: ${{ !cancelled() }}
-        run: cmake --build build-host --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.ncpu)
-
-      - name: Run host unit tests
-        if: ${{ !cancelled() }}
-        working-directory: build-host
-        # Retry once: runner jitter fails timing-sensitive tests, a real failure fails twice.
-        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure --repeat until-pass:2
-
       - name: Upload iOS test logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -284,12 +282,55 @@ jobs:
           retention-days: 7
 
   # ============================================================================
+  # Host Unit Tests
+  # ============================================================================
+  host-test:
+    name: Host Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev g++-14
+
+      - name: Cache FetchContent
+        uses: actions/cache@v4
+        with:
+          path: .fetchcontent_cache
+          key: fetchcontent-linux-${{ hashFiles('cmake/gtest.cmake') }}
+
+      - name: Configure host tests
+        run: |
+          cmake -B build-host \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_C_COMPILER=gcc-14 \
+            -DCMAKE_CXX_COMPILER=g++-14 \
+            -DBUILD_PLATFORM=PC \
+            -DDISABLE_TEST=OFF \
+            -DDISABLE_HTTP=OFF
+
+      - name: Build host tests
+        run: cmake --build build-host --config ${{ env.BUILD_TYPE }} --parallel "$(nproc)"
+
+      - name: Run host tests
+        working-directory: build-host
+        # Retry once: runner jitter fails timing-sensitive tests, a real failure fails twice.
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure --repeat until-pass:2
+
+  # ============================================================================
   # Summary Job
   # ============================================================================
   build-summary:
     name: Build Summary
     runs-on: ubuntu-latest
-    needs: [ios-build, android-build, ios-test, android-test]
+    needs: [ios-build, android-build, ios-test, android-test, host-test]
     if: always()
     
     steps:
@@ -303,11 +344,13 @@ jobs:
           echo "| iOS simulator test | ${{ needs.ios-test.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Android build | ${{ needs.android-build.result }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Android instrumentation test | ${{ needs.android-test.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Host unit tests | ${{ needs.host-test.result }} |" >> $GITHUB_STEP_SUMMARY
           
           if [ "${{ needs.ios-build.result }}" != "success" ] || \
              [ "${{ needs.ios-test.result }}" != "success" ] || \
              [ "${{ needs.android-build.result }}" != "success" ] || \
-             [ "${{ needs.android-test.result }}" != "success" ]; then
+             [ "${{ needs.android-test.result }}" != "success" ] || \
+             [ "${{ needs.host-test.result }}" != "success" ]; then
             echo ""
             echo "❌ Some builds failed. Please check the logs."
             exit 1
