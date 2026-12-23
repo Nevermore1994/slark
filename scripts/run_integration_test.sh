@@ -237,6 +237,8 @@ run_android() {
     if grep -Eq 'Process crashed|INSTRUMENTATION_RESULT: shortMsg=' "${OUTPUT_DIR}/android_test.log"; then
         instrumentation_crashed=1
         echo -e "${RED}[Android] Instrumentation process crashed${NC}"
+        # The crash report (signal, backtrace) only lands in logcat.
+        "${ADB}" -s "${serial}" logcat -d > "${OUTPUT_DIR}/android_logcat.log" 2>&1 || true
     fi
 
     if [ "${android_exit}" -ne 0 ] || [ "${instrumentation_crashed}" -ne 0 ] || [ "${FAIL_COUNT}" -gt 0 ]; then
