@@ -5,237 +5,195 @@
 ![Version](https://img.shields.io/badge/version-0.0.1-green.svg)
 ![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)
 
-[![Build Status](https://github.com/Nevermore1994/slark/workflows/Slark%20Build/badge.svg)](https://github.com/Nevermore1994/slark/actions)
-[![macOS Build](https://img.shields.io/github/actions/workflow/status/Nevermore1994/slark/cmake.yml?label=macOS&branch=main)](https://github.com/Nevermore1994/slark/actions)
-[![iOS Build](https://img.shields.io/github/actions/workflow/status/Nevermore1994/slark/cmake.yml?label=iOS&branch=main)](https://github.com/Nevermore1994/slark/actions)
-[![Android Build](https://img.shields.io/github/actions/workflow/status/Nevermore1994/slark/cmake.yml?label=Android&branch=main)](https://github.com/Nevermore1994/slark/actions)
+[![CI](https://github.com/Nevermore1994/slark/actions/workflows/cmake.yml/badge.svg?branch=main)](https://github.com/Nevermore1994/slark/actions/workflows/cmake.yml)
 
 - [中文文档](README_zh.md)
 
-Slark is a cross-platform video player that supports iOS and Android platforms. Built from the ground up with modern C++23, it provides a streamlined media playback solution with minimal dependencies.
+Slark is a video player for iOS and Android written in C++23. Demuxing, A/V sync and playback control live in the library; decoding is done by the platform (VideoToolbox on iOS, MediaCodec on Android). The only third-party dependency is OpenSSL, and only for HTTPS.
 
-## 🔧 Supported Platforms
+## Supported platforms
 
 ### iOS
-- **Minimum Version**: iOS 16.5+
-- **Architecture**: arm64 (device), x86_64/arm64 (simulator)
-- **Integration**: CocoaPods
+- iOS 16.5+
+- arm64 on device, arm64 / x86_64 on the simulator
+- CocoaPods
 
-### Android  
-- **Minimum Version**: API Level 29 (Android 10.0)+
-- **Architecture**: arm64-v8a, x86_64
-- **Integration**: Gradle/CMake
+### Android
+- API 29 (Android 10)+
+- arm64-v8a by default; add `-PslarkEmulatorAbi=x86_64` to build x86_64 for emulator tests
+- Gradle / CMake
 
-## 🔒 OpenSSL Dependency
+## HTTPS and OpenSSL
 
-Slark uses OpenSSL 3.0.13 for HTTPS support. **OpenSSL is built from source** for all platforms to ensure:
-- ✅ Security: Full control over compilation options
-- ✅ Consistency: Same version across all platforms
-- ✅ Cross-compilation: Native support for iOS and Android
-
-### Build Behavior
-
-- **Source Cache**: OpenSSL source is cached in `.cache/openssl/` to avoid re-downloading
-- **Build Cache**: Compiled libraries are cached in `build/deps/openssl/`
-- **Automatic Download**: Source is automatically fetched from official OpenSSL releases
-
-### Disable HTTPS
-
-If you don't need HTTPS support, you can disable it:
+HTTPS runs on OpenSSL 3.0.13. On iOS and Android it is cross-compiled from source, with the tarball cached in `.cache/openssl/` and the build output in `build*/deps/openssl/`. Host builds skip it and use the system OpenSSL via `find_package(OpenSSL)`.
 
 ```bash
-cmake -B build -DDISABLE_HTTPS=ON
-```
+# drop HTTPS, keep HTTP
+cmake -B build -DENABLE_HTTPS=OFF
 
-Or using the build script:
-
-```bash
+# drop the whole HTTP module
+cmake -B build -DDISABLE_HTTP=ON
+# or
 ./build.sh --disable_http
 ```
 
-## 📦 Installation
+## Installation
 
-### iOS Integration
+### iOS
 
-Add to your `Podfile`:
+The podspec lives at the repo root. Point your `Podfile` at it (the demo does the same):
 
 ```ruby
-pod 'slark', '~> 0.0.1'
+pod 'slark', :path => '/path/to/slark'
 ```
 
-Then run:
+Then `pod install`.
+
+### Android
+
+There is no published Maven artifact. Either include `src/platform/Android/sdk` as a Gradle module, as the demo does with `implementation(project(":sdk"))`, or build the AAR:
+
 ```bash
-pod install
+./build.sh -p Android -t Release --aar
 ```
 
-### Android Integration
+## Quick start
 
-Add dependency to your `build.gradle`:
-
-```gradle
-dependencies {
-    implementation 'com.slark:sdk:0.0.1'
-}
-```
-
-## 🚀 Quick Start
-
-### iOS Usage Example
+### iOS
 
 ```objc
 #import <SlarkPlayer.h>
 
-// Create player
 SlarkPlayer *player = [[SlarkPlayer alloc] init:@"path/to/video.mp4"];
-player.delegate = self; // Set observer
-self.playerController = [[SlarkViewController alloc] initWithPlayer:self.view.bounds player:player];
-[self addChildViewController:self.playerController]; //add ViewController
-
-//To add the player view to your view
-[self.view addSubview:self.playerController.view];
-//
-
-
-// Set observer
 player.delegate = self;
 
-// Playback controls
+SlarkViewController *playerController =
+    [[SlarkViewController alloc] initWithPlayer:self.view.bounds player:player];
+[self addChildViewController:playerController];
+[self.view addSubview:playerController.view];
+
 [player prepare];
 [player play];
 [player pause];
 [player stop];
 
-// Playback controls
-[player seek:30.0];  // Seek to 30 seconds
-[player setVolume:80.0f];  // Set volume
-[player setLoop:YES];  // Enable loop playback
+[player seek:30.0];
+[player setVolume:0.8];
+[player setLoop:YES];
 
-// Implement observer protocol
-- (void)notifyTime:(NSString*)playerId time:(double)time {
-    // Playback progress callback
+// ISlarkPlayerObserver
+- (void)notifyTime:(NSString *)playerId time:(double)time {
 }
 
-- (void)notifyState:(NSString*)playerId state:(SlarkPlayerState)state {
-    // Playback state change
+- (void)notifyState:(NSString *)playerId state:(SlarkPlayerState)state {
 }
 
-- (void)notifyEvent:(NSString*)playerId event:(SlarkPlayerEvent)event value:(NSString*)value {
-    // Playback event callback
+- (void)notifyEvent:(NSString *)playerId event:(SlarkPlayerEvent)event value:(NSString *)value {
 }
 ```
 
-### Android Usage Example
+### Android
 
 ```kotlin
 import com.slark.api.*
 
-// Initialize SDK
+// once, in Application
 SlarkSdk.init(application)
 
-// Create player configuration
 val config = SlarkPlayerConfig("path/to/video.mp4")
 val player = SlarkPlayerFactory.createPlayer(config)
-//Setting the render target
+
+// SurfaceView and TextureView are both accepted
 player?.setRenderTarget(SlarkRenderTarget.FromTextureView(textureView))
 
-// Playback controls
-player?.prepare()
-player?.play()
-player?.pause()
-player?.stop()
-
-// Set observer
 player?.setObserver(object : SlarkPlayerObserver {
-    override fun onTimeUpdate(playerId: String, time: Double) {
-        // Playback progress callback
+    override fun notifyTime(playerId: String, time: Double) {
     }
-    
-    override fun onStateChanged(playerId: String, state: SlarkPlayerState) {
-        // Playback state change
+
+    override fun notifyState(playerId: String, state: SlarkPlayerState) {
     }
-    
-    override fun onEvent(playerId: String, event: SlarkPlayerEvent, value: String) {
-        // Playback event callback
+
+    override fun notifyEvent(playerId: String, event: SlarkPlayerEvent, value: String) {
     }
 })
 
-// Playback controls
-player?.seek(30.0)  // Seek to 30 seconds
-player?.volume = 80  // Set volume
-player?.isLoop = true  // Enable loop playback
+player?.prepare()
+player?.play()
+player?.pause()
+player?.seekTo(30.0, true)   // seekTo(time, accurate)
+player?.volume = 0.8f
+player?.isLoop = true
+player?.release()
 ```
 
-## 🔧 Development & Build
+## Development
 
-### Requirements
+Requirements:
+- macOS with Xcode 16+ for iOS builds; the full host test suite needs a libc++ with `std::jthread` (Xcode 26)
+- CMake 3.20+
+- a C++23 compiler
+- Android builds: SDK 35, NDK 27.0.12077973, CMake 3.22.1
 
-- **macOS**: Xcode 14.0+
-- **CMake**: 3.20+
-- **C++**: C++23 support
-- **iOS**: iOS 16.5+ SDK
-- **Android**: NDK r21+, API Level 29+
-
-### Build Steps
-
-1. **Clone Repository**:
 ```bash
 git clone https://github.com/Nevermore1994/slark.git
 cd slark
+
+./build.sh                                 # host build (base + http) and run tests
+./build.sh --with_core                     # host build including core
+./build.sh -p iOS -t Release               # generate the iOS Xcode project
+./build.sh -p iOS -t Release --framework   # build the device + simulator XCFramework
+./build.sh -p Android -t Release           # generate the Android project
+./build.sh -p Android -t Release --aar     # build the AAR
 ```
 
-2. **iOS Build**:
+Tests:
+
 ```bash
-./build.sh -p iOS
+# host unit tests
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+
+# simulator integration tests (iOS defaults to iPhone 17 Pro; Android needs an online emulator)
+./scripts/run_integration_test.sh ios
+./scripts/run_integration_test.sh android
 ```
 
-3. **Android Build**:
-```bash
-./build.sh -p Android
-```
+CI (`.github/workflows/cmake.yml`) builds the iOS device and simulator targets, runs the simulator integration tests and the host unit tests on the same macOS runner, builds Android arm64-v8a, and runs the Android instrumentation tests on an x86_64 emulator.
 
-## 📖 Demo Projects
+## Demo projects
 
-The project includes complete example code:
-
-- **iOS Demo**: `demo/iOS/demo/` - Demonstrates audio and video playback
-- **Android Demo**: `demo/Android/` - Demonstrates local and network playback
-
-Run demos:
+- `demo/iOS/demo/`: iOS demo, audio and video playback
+- `demo/Android/`: Android demo, local and network playback
 
 ```bash
-# iOS
 ./build.sh -p iOS --demo
-
-# Android  
 ./build.sh -p Android --demo
 ```
 
-## 📚 API Documentation
+## API documentation
 
-For detailed API documentation, please refer to:
-- [iOS API Documentation](docs/ios-api.md)
-- [Android API Documentation](docs/android-api.md)
+- [iOS API](docs/ios-api.md)
+- [Android API](docs/android-api.md)
+- [Coroutines](docs/coroutine.md)
 
-## 🗺️ Roadmap
+## Roadmap
 
-- [ ] Startup time optimization
-- [ ] Performance optimization
-- [ ] Support FLV & DASH
-- [ ] Support H265 & AV1
-- [ ] HDR content support 
+- [ ] Startup time
+- [ ] Performance
+- [ ] Support FLV and DASH
+- [ ] Support H.265 and AV1
+- [ ] HDR
 - [ ] Variable playback speed (0.5x - 2.0x)
-- [ ] Support live streaming
-- [ ] Support HLS fMP4 (Fragmented MP4) playback
-- [ ] Support HLS `EXT-X-MAP` initialization segments
-- [ ] Complete HLS `EXT-X-DISCONTINUITY` timeline and decoder transitions
+- [ ] Live streams
+- [ ] HLS fMP4
+- [ ] HLS `EXT-X-MAP` init segments
+- [ ] HLS `EXT-X-DISCONTINUITY` timeline and decoder switching
 
+## License
 
-## 📄 License
+MIT, see [LICENSE](LICENSE).
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+## Author
 
-## 👨‍💻 Author
-
-- **Nevermore** - [875229565@qq.com](mailto:875229565@qq.com)
-
-⭐ If this project helps you, please give it a Star!
+Nevermore - [875229565@qq.com](mailto:875229565@qq.com)
