@@ -325,6 +325,10 @@ TEST(EventLoopRaceTest, DispatchAndRegisterInterleaving) {
 
     for (int i = 0; i < 1000; ++i) {
         (void)::write(sp.fds[1], "e", 1);
+        // Linux counts each tiny write as a full skb, so the socketpair fills up after a
+        // few hundred iterations and the blocking write would stall the test; drain it.
+        char drain = 0;
+        (void)::read(sp.fds[0], &drain, 1);
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
     stop.store(true);
